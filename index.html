@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · 7b06b7">
+<meta name="app-version" content="2026-12-16 · a06209">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -1468,6 +1468,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     store: '<path d="M4.4 9.6h15.2v9.4a1.6 1.6 0 0 1-1.6 1.6H6a1.6 1.6 0 0 1-1.6-1.6z"/><path d="M3 9.6 4.8 4h14.4L21 9.6"/><path d="M9.6 20.6v-5.4h4.8v5.4"/>',
     trendUp: '<path d="M3.4 16.6 9 11l4 4 7.6-7.6"/><path d="M15 7.4h5.6V13"/>',
     dots: '<circle cx="5.6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18.4" cy="12" r="1.5"/>',
+    face: '<path d="M3.5 8.5V6A2.5 2.5 0 0 1 6 3.5h2.5"/><path d="M15.5 3.5H18A2.5 2.5 0 0 1 20.5 6v2.5"/><path d="M20.5 15.5V18a2.5 2.5 0 0 1-2.5 2.5h-2.5"/><path d="M8.5 20.5H6A2.5 2.5 0 0 1 3.5 18v-2.5"/><path d="M9 9.5v2"/><path d="M15 9.5v2"/><path d="M12 9.5v3.2a.8.8 0 0 1-.8.8H10.5"/><path d="M9 15.6c.9.7 1.9 1 3 1s2.1-.3 3-1"/>',
     qr: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4"/><path d="M6.4 6.4h1.2v1.2H6.4z"/><path d="M16.4 6.4h1.2v1.2h-1.2z"/><path d="M6.4 16.4h1.2v1.2H6.4z"/><path d="M13.5 13.5h3v3h-3z"/><path d="M19 13.5h1.5"/><path d="M17.5 17.5h3"/><path d="M13.5 20.5h3"/><path d="M20.5 19.5v1"/>'
   };
   function ico(n, cls) {
@@ -1801,6 +1802,7 @@ textarea.control { resize: vertical; min-height: 72px; }
   function abrirSesion(extra, recordar) {
     var s = { ok: true, act: Date.now(), fija: !!recordar };
     if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) s[k] = extra[k];
+    if (s.uid) guardarJSON(localStorage, 'midinero.ultimo', s.uid);
     if (recordar) {
       guardarJSON(localStorage, FIJA_KEY, s);
       try { sessionStorage.removeItem(SESS_KEY); } catch (e) { }
@@ -2054,6 +2056,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     cryptoOk: cryptoOk, criptoNativo: criptoNativo, derivar: derivar, nuevoSalt: nuevoSalt, ITER: ITER, IDLE_MS: IDLE_MS,
     estadoBloqueo: estadoBloqueo, registrarFallo: registrarFallo, limpiarFallos: limpiarFallos,
     sesionActiva: sesionActiva, abrirSesion: abrirSesion, datosSesion: datosSesion,
+    ultimaCuenta: function () { return leerJSON(localStorage, 'midinero.ultimo', '') || ''; },
     sesionFija: sesionFija, fijarSesion: fijarSesion, tocarSesion: tocarSesion, cerrarSesion: cerrarSesion,
     BANDERAS: BANDERAS, bandera: bandera, nombrePais: nombrePais,
     cat: cat, grupo: grupo, grupoDeCat: grupoDeCat, grupoIdDeCat: grupoIdDeCat,
@@ -2939,6 +2942,20 @@ textarea.control { resize: vertical; min-height: 72px; }
       '<option value="0"' + (A.sesionFija() ? '' : ' selected') + '>Cada vez que abro la app</option>' +
       '<option value="1"' + (A.sesionFija() ? ' selected' : '') + '>No volver a pedirla aquí</option>' +
       '</select></div>' +
+      (function () {
+        var ses = A.store.sesionActual && A.store.sesionActual();
+        if (!A.FaceID || !A.FaceID.posible() || !ses) return '';
+        var puesto = A.FaceID.tiene(ses.uid);
+        return '<div class="list-row"><div class="dot" style="color:' +
+          (puesto ? 'var(--good)' : 'var(--ink-2)') + '">' + ico('face') + '</div>' +
+          '<div class="body"><div class="t1">Entrar con Face ID</div>' +
+          '<div class="t2">' + (puesto
+            ? 'Activado en este dispositivo: tu cara abre la cuenta'
+            : 'Abre tu cuenta con el sensor del teléfono, sin escribir la contraseña') +
+          '</div></div>' +
+          '<button class="btn btn-ghost btn-sm" data-act="faceid">' +
+          (puesto ? 'Quitar' : 'Activar') + '</button></div>';
+      })() +
       '<div class="list-row"><div class="dot">' + ico('lock') + '</div><div class="body">' +
       '<div class="t1">Bloqueo automático</div><div class="t2">' +
       (A.sesionFija() ? 'Desactivado mientras no se pida la contraseña' : 'A los 10 minutos sin actividad') +
@@ -4607,6 +4624,155 @@ textarea.control { resize: vertical; min-height: 72px; }
 })();
 
 /* =========================================================
+   Mi Dinero — entrar con Face ID
+   Usa el sensor del teléfono (Face ID, Touch ID o huella) para
+   abrir una cuenta sin escribir la contraseña.
+   ========================================================= */
+(function () {
+  'use strict';
+  var A = window.App;
+  var LLAVE = 'midinero.faceid';
+
+  function tabla() { return A.leerJSON(localStorage, LLAVE, {}) || {}; }
+  function escribir(t) { A.guardarJSON(localStorage, LLAVE, t); }
+  function tiene(uid) { var t = tabla(); return !!(uid && t[uid] && t[uid].id); }
+
+  /* El navegador tiene que soportarlo y la página venir por https. */
+  function posible() {
+    var seguro = location.protocol === 'https:' ||
+      location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    return !!(seguro && window.PublicKeyCredential && navigator.credentials &&
+      navigator.credentials.create && !A.enMarco());
+  }
+  /* ¿Este aparato tiene sensor propio (Face ID, Touch ID, huella)? */
+  function disponible() {
+    if (!posible()) return Promise.resolve(false);
+    if (!PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return Promise.resolve(false);
+    return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+      .then(function (v) { return !!v; })['catch'](function () { return false; });
+  }
+
+  function aBytes(b64) { return A.unb64(b64); }
+  function aB64(buf) { return A.b64(buf); }
+  function azar(n) { return window.MiCripto.aleatorio(n); }
+
+  /* ---------- envoltura de la llave ---------- */
+  /* Si el teléfono sabe derivar un secreto propio (extensión prf),
+     la llave queda cifrada con él. Si no, queda guardada tal cual,
+     igual que con la opción de no volver a pedir la contraseña. */
+  function envolver(secreto, kB64) {
+    if (!secreto) return Promise.resolve({ kv: kB64, prf: 0 });
+    var clave = window.MiCripto.sha256(new Uint8Array(secreto));
+    var iv = azar(12);
+    return window.MiCripto.cifrar(clave, iv, kB64).then(function (ct) {
+      return { kv: aB64(ct), iv: aB64(iv), prf: 1 };
+    });
+  }
+  function abrir(secreto, reg) {
+    if (!reg.prf) return Promise.resolve(reg.kv);
+    if (!secreto) return Promise.reject(new Error('El teléfono no entregó la llave.'));
+    var clave = window.MiCripto.sha256(new Uint8Array(secreto));
+    return window.MiCripto.descifrar(clave, aBytes(reg.iv), aBytes(reg.kv));
+  }
+  function secretoDe(cred) {
+    try {
+      var r = cred.getClientExtensionResults && cred.getClientExtensionResults();
+      if (r && r.prf && r.prf.results && r.prf.results.first) return r.prf.results.first;
+    } catch (e) { }
+    return null;
+  }
+
+  /* ---------- registrar ---------- */
+  function registrar(uid, usuario, kB64) {
+    if (!posible()) return Promise.reject(new Error('Este navegador no permite Face ID.'));
+    if (!kB64) return Promise.reject(new Error('Primero entra con tu contraseña.'));
+    var salPrf = azar(32);
+    var reto = azar(32);
+    var idUsuario = azar(16);
+    return navigator.credentials.create({
+      publicKey: {
+        challenge: reto,
+        rp: { name: 'Mi Dinero' },
+        user: { id: idUsuario, name: usuario, displayName: usuario },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'preferred'
+        },
+        timeout: 60000,
+        attestation: 'none',
+        extensions: { prf: { eval: { first: salPrf } } }
+      }
+    }).then(function (cred) {
+      if (!cred) throw new Error('No se pudo registrar.');
+      var credId = aB64(cred.rawId);
+      /* Se pide una vez más para obtener el secreto del sensor. */
+      return pedirSecreto(credId, salPrf).then(function (sec) {
+        return envolver(sec, kB64).then(function (env) {
+          var t = tabla();
+          t[uid] = { id: credId, sal: aB64(salPrf), kv: env.kv, iv: env.iv || '', prf: env.prf, u: usuario };
+          escribir(t);
+          return { prf: !!env.prf };
+        });
+      });
+    });
+  }
+
+  function pedirSecreto(credId, salPrf) {
+    return navigator.credentials.get({
+      publicKey: {
+        challenge: azar(32),
+        allowCredentials: [{ type: 'public-key', id: aBytes(credId) }],
+        userVerification: 'required',
+        timeout: 60000,
+        extensions: { prf: { eval: { first: salPrf } } }
+      }
+    }).then(function (cred) { return secretoDe(cred); })['catch'](function () { return null; });
+  }
+
+  /* ---------- entrar ---------- */
+  /* Devuelve la llave de la cuenta tras pasar el sensor. */
+  function entrar(uid) {
+    var reg = tabla()[uid];
+    if (!reg || !reg.id) return Promise.reject(new Error('Esta cuenta no tiene Face ID.'));
+    if (!posible()) return Promise.reject(new Error('Este navegador no permite Face ID.'));
+    return navigator.credentials.get({
+      publicKey: {
+        challenge: azar(32),
+        allowCredentials: [{ type: 'public-key', id: aBytes(reg.id) }],
+        userVerification: 'required',
+        timeout: 60000,
+        extensions: reg.prf ? { prf: { eval: { first: aBytes(reg.sal) } } } : undefined
+      }
+    }).then(function (cred) {
+      if (!cred) throw new Error('No se reconoció.');
+      return abrir(secretoDe(cred), reg);
+    });
+  }
+
+  function quitar(uid) {
+    var t = tabla();
+    if (t[uid]) { delete t[uid]; escribir(t); }
+  }
+  /* Si se borra la cuenta, su registro se va con ella. */
+  function limpiar(idsVivos) {
+    var t = tabla(), cambio = false;
+    for (var k in t) {
+      if (Object.prototype.hasOwnProperty.call(t, k) && idsVivos.indexOf(k) < 0) {
+        delete t[k]; cambio = true;
+      }
+    }
+    if (cambio) escribir(t);
+  }
+
+  A.FaceID = {
+    posible: posible, disponible: disponible, tiene: tiene,
+    registrar: registrar, entrar: entrar, quitar: quitar, limpiar: limpiar
+  };
+})();
+
+/* =========================================================
    Mi Dinero — Carreras
    Registro de viajes por pasajero, pagos, saldo y factura con QR.
    ========================================================= */
@@ -5807,6 +5973,32 @@ textarea.control { resize: vertical; min-height: 72px; }
       });
     },
 
+    /* Abre la cuenta con su llave, sin pedir contraseña (lo usa Face ID). */
+    entrarConLlave: function (uid, kB64, recordar) {
+      var reg = porId(uid);
+      if (!reg || !kB64) return Promise.resolve(false);
+      var clave = A.unb64(kB64);
+      var paq = A.leerJSON(localStorage, DATOS + reg.id, null);
+      A.abrirSesion({ uid: reg.id, k: kB64 }, recordar);
+      if (!paq) { A.setDb(A.defaultData()); return Promise.resolve(true); }
+      return descifrar(clave, paq).then(function (txt) {
+        A.setDb(A.normalizar(JSON.parse(txt)));
+        return true;
+      })['catch'](function () {
+        A.cerrarSesion();
+        return false;
+      });
+    },
+    /* Identificador y llave de la cuenta abierta, para registrar Face ID. */
+    sesionActual: function () {
+      var s = A.datosSesion();
+      return s && s.uid ? { uid: s.uid, k: s.k || '' } : null;
+    },
+    idDe: function (u) {
+      var r = buscar(u);
+      return r ? r.id : '';
+    },
+
     entrar: function (u, pass, recordar) {
       var reg = buscar(u);
       if (!reg) return Promise.resolve(false);
@@ -6461,6 +6653,38 @@ textarea.control { resize: vertical; min-height: 72px; }
     enlazarIconos(modalEl);
   }
 
+  /* ---------- Face ID ---------- */
+  function alternarFace() {
+    var ses = A.store.sesionActual && A.store.sesionActual();
+    if (!ses || !ses.uid) return A.toast('Abre tu cuenta primero.', 'err');
+    if (A.FaceID.tiene(ses.uid)) {
+      A.FaceID.quitar(ses.uid);
+      A.render();
+      A.toast('Face ID desactivado en este dispositivo', 'ok');
+      return;
+    }
+    if (!ses.k) return A.toast('Vuelve a entrar con tu contraseña para activarlo.', 'err');
+    var yo = A.store.usuarioActual() || {};
+    A.FaceID.disponible().then(function (hay) {
+      if (!hay) {
+        A.toast('Este dispositivo no tiene Face ID, Touch ID ni huella disponibles.', 'err');
+        return null;
+      }
+      A.toast('Te lo va a pedir dos veces: una para registrarte y otra para guardar la llave.', 'info');
+      return A.FaceID.registrar(ses.uid, yo.u || 'Mi cuenta', ses.k);
+    }).then(function (r) {
+      if (!r) return;
+      A.render();
+      A.toast(r.prf
+        ? 'Listo: tu cara abre la cuenta y el teléfono guarda la llave cifrada'
+        : 'Listo: tu cara abre la cuenta en este dispositivo', 'ok');
+    })['catch'](function (e) {
+      var m = (e && e.message) || '';
+      A.toast(/NotAllowed|aborted/i.test(m) ? 'Se canceló el registro de Face ID.'
+        : (m || 'No se pudo activar Face ID.'), 'err');
+    });
+  }
+
   /* ---------- meta de ahorro ---------- */
   function formMeta() {
     var db = A.db(), ui = A.ui;
@@ -6878,6 +7102,7 @@ textarea.control { resize: vertical; min-height: 72px; }
       case 'vt-renovar': A.Ventas.renovar(id); break;
       case 'vt-limpiar': A.ui.ventas = {}; guardarUI(); A.render(); break;
       case 'vt-cal': A.Ventas.calendario(); break;
+      case 'faceid': alternarFace(); break;
       case 'meta-edit': formMeta(); break;
       case 'sonido': {
         var d0 = A.db();
@@ -6932,7 +7157,13 @@ textarea.control { resize: vertical; min-height: 72px; }
     var bl = A.estadoBloqueo();
     var bloqueado = bl.hasta > Date.now();
     var restante = Math.ceil((bl.hasta - Date.now()) / 1000);
-    var elegida = hay ? cuentas[0].u : '';
+    /* Se abre con la última cuenta usada, para que el sensor arranque solo. */
+    var ultimo = A.ultimaCuenta();
+    var previa = null;
+    if (ultimo) {
+      for (var ci = 0; ci < cuentas.length; ci++) if (cuentas[ci].id === ultimo) previa = cuentas[ci];
+    }
+    var elegida = hay ? (previa ? previa.u : cuentas[0].u) : '';
 
     var titulo, sub;
     if (crear) {
@@ -6952,7 +7183,7 @@ textarea.control { resize: vertical; min-height: 72px; }
       listaCuentas = '<div class="field"><label>Tu cuenta</label><div class="cuentas" data-lista="1">' +
         cuentas.map(function (c, i) {
           return '<button type="button" class="cuenta-chip" data-u="' + esc(c.u) + '"' +
-            ' aria-pressed="' + (i === 0) + '">' +
+            ' aria-pressed="' + (c.u === elegida) + '">' +
             A.avatar(c, 34) +
             '<span class="nm">' + esc(c.u) + '</span>' +
             (c.bandera ? A.bandera(c.bandera, 15) : '') + '</button>';
@@ -6986,6 +7217,10 @@ textarea.control { resize: vertical; min-height: 72px; }
         ? '<div class="field"><label for="g-user">Usuario</label>' +
           '<input class="control" id="g-user" name="usuario" autocomplete="username" placeholder="Elige tu usuario"></div>'
         : listaCuentas) +
+      '<div id="g-face-box" class="hidden" style="margin-top:2px">' +
+      '<button type="button" class="btn btn-ghost btn-block" id="g-face">' +
+      ico('face') + 'Entrar con Face ID</button>' +
+      '<p class="hint" id="g-face-err" style="text-align:center;margin-top:8px"></p></div>' +
       '<div class="field" id="g-pass-box"' +
       ((!crear && !pideClave(elegida)) ? ' style="display:none"' : '') + '>' +
       '<label for="g-pass">Contraseña</label>' +
@@ -7037,12 +7272,60 @@ textarea.control { resize: vertical; min-height: 72px; }
         var pide = pideClave(u);
         if (caja) caja.style.display = pide ? '' : 'none';
         if (nota) nota.style.display = pide ? 'none' : '';
-        if (!pide) {
+        var conFace = pintarFace(u);
+        if (conFace) {
+          lanzarFace();
+        } else if (!pide) {
           document.getElementById('gate-form')
             .dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
         } else pw.focus();
       });
     }
+    /* Face ID: el botón sale solo si esta cuenta lo registró en este aparato. */
+    function pintarFace(u) {
+      var caja = document.getElementById('g-face-box');
+      if (!caja) return;
+      var uid = (A.store.idDe && u) ? A.store.idDe(u) : '';
+      var hay = !!(A.FaceID && uid && A.FaceID.posible() && A.FaceID.tiene(uid));
+      caja.classList.toggle('hidden', !hay);
+      caja.setAttribute('data-uid', hay ? uid : '');
+      var e0 = document.getElementById('g-face-err');
+      if (e0) e0.textContent = '';
+      var b0 = document.getElementById('g-face');
+      if (b0) { b0.disabled = false; b0.innerHTML = ico('face') + 'Entrar con Face ID'; }
+      return hay;
+    }
+    /* Pide el sensor. Al elegir el perfil arranca solo. */
+    function lanzarFace() {
+      var caja = document.getElementById('g-face-box');
+      var bF = document.getElementById('g-face');
+      if (!caja || !bF || caja.classList.contains('hidden')) return;
+      var uid = caja.getAttribute('data-uid');
+      var eF = document.getElementById('g-face-err');
+      var recF = document.getElementById('g-recordar');
+      if (!uid || bF.disabled) return;
+      bF.disabled = true;
+      eF.textContent = 'Mirando…';
+      A.FaceID.entrar(uid).then(function (k) {
+        return A.store.entrarConLlave(uid, k, !!(recF && recF.checked));
+      }).then(function (ok) {
+        if (!ok) throw new Error('No se pudo abrir la cuenta.');
+        A.limpiarFallos();
+        A.render();
+      })['catch'](function (err2) {
+        bF.disabled = false;
+        bF.innerHTML = ico('face') + 'Intentar otra vez';
+        var m = (err2 && err2.message) || '';
+        eF.textContent = /NotAllowed|timed out|not allowed|abort/i.test(m)
+          ? 'No se reconoció o se canceló. Toca para intentar otra vez, o escribe tu contraseña.'
+          : (m || 'No se pudo usar Face ID aquí.');
+      });
+    }
+    var bFace = document.getElementById('g-face');
+    if (bFace) bFace.addEventListener('click', lanzarFace);
+
+    if (pintarFace(elegida)) setTimeout(lanzarFace, 420);
+
     var selP = document.getElementById('g-pais');
     if (selP) {
       selP.addEventListener('change', function () {

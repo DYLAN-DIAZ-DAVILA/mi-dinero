@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · a06209">
+<meta name="app-version" content="2026-12-16 · 7770a9">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -646,6 +646,8 @@ textarea.control { resize: vertical; min-height: 72px; }
 .dia-fila { display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 11px;
   background: var(--glass-2); border: 1px solid transparent; cursor: pointer; }
 .dia-fila:hover { border-color: var(--glass-brd); }
+.dia-fila.puesta { border-color: rgba(43, 232, 192, .35); background: rgba(43, 232, 192, .07); }
+.dia-cuerpo .t1 .chip { margin-left: 6px; vertical-align: middle; }
 .dia-fila.repetido { opacity: .62; }
 .dia-fila input[type="checkbox"] { width: 19px; height: 19px; flex: 0 0 auto; accent-color: var(--accent); }
 .dia-cuerpo { flex: 1; min-width: 0; }
@@ -5594,12 +5596,43 @@ textarea.control { resize: vertical; min-height: 72px; }
   }
 
   /* ---------- importar desde un chat de WhatsApp ---------- */
-  var PISTAS = /recog|recoj|me llevas|me lleva|vamos|ya voy|voy saliendo|estoy list|ya sal|en camino|camino|afuera|ya lleg|a que hora|a qué hora|carrera|viaje|me buscas|busca|paso por|llegando|salimos|trabajo|turno/i;
+  /* ---------- lectura del chat ----------
+     Una carrera se da por buena solo si alguien CONFIRMA el viaje.
+     Preguntar "¿ya saliste?" no cuenta: eso es planear, no viajar. */
+  var CONFIRMA = [
+    /\bvoy en camino\b/, /\bestoy en camino\b/, /\ben camino\b/,
+    /\bya voy\b/, /\bya salg?o\b/, /\bya sal[ií]\b/, /\bvoy saliendo\b/, /\bvoy por (ti|vos|usted|ella)\b/,
+    /\bya voy por\b/, /\bte recojo\b/, /\bla recojo\b/, /\bpaso por (ti|vos|usted|ella|ah[ií]|all[aá])\b/,
+    /\bya te recog/, /\bya la recog/, /\bya (vamos|salimos|arrancamos|nos vamos)\b/,
+    /\bestoy (afuera|abajo|aqu[ií]|ah[ií]|en la puerta|en la entrada|esperando)\b/,
+    /\bya (lleg|estoy)\w* (afuera|abajo|aqu[ií]|ah[ií]|en la puerta)\b/,
+    /\bya lleg(u[eé]|o|amos)\b/, /\bestoy llegando\b/, /\bya casi llego\b/, /\bya mismo llego\b/,
+    /\bs[uú]bete\b/, /\bya te vi\b/, /\bgracias por (traerme|llevarme|recogerme|el viaje)\b/,
+    /\bya la dej[eé]\b/, /\bya te dej[eé]\b/, /\bya qued[oó] en\b/
+  ];
+  /* Si aparece algo de esto, ese día no hubo carrera. */
+  var NIEGA = [
+    /\bhoy no\b/, /\bno voy\b/, /\bno vengo\b/, /\bno necesito\b/, /\bno me recojas\b/,
+    /\bno hay que\b/, /\bya me fui\b/, /\bme fui en\b/, /\bme voy en (taxi|bus|uber|moto|indriver)\b/,
+    /\bcog[ií] (un |el )?(taxi|bus|uber|moto|indriver)\b/, /\bpido un (taxi|uber|indriver)\b/,
+    /\bya tengo (quien|c[oó]mo)\b/, /\bme lleva (mi|otro|otra)\b/, /\bno trabajo\b/,
+    /\bdescanso\b/, /\bestoy incapacitad/, /\bno alcanzo\b/, /\bya no\b/
+  ];
+  /* Solo menciona el tema: queda sin marcar, para que tú decidas. */
+  var MENCIONA = [
+    /recog/, /\bme llevas\b/, /\bme lleva\b/, /\bya saliste\b/, /\bya sales\b/,
+    /\ba qu[eé] hora (sales|sale|salimos|te recojo)\b/, /\bsalida\b/, /\bturno\b/,
+    /\bcarrera\b/, /\bviaje\b/, /\bme buscas\b/, /\bvienes por\b/, /\bvas a venir\b/
+  ];
+  function coincide(lista, t) {
+    for (var i = 0; i < lista.length; i++) if (lista[i].test(t)) return true;
+    return false;
+  }
 
-  /* Lee un chat exportado y lo agrupa por día. */
+  /* Lee un chat exportado y lo agrupa por día, diciendo qué encontró. */
   function analizar(texto) {
     var lineas = String(texto || '').split(/\r?\n/);
-    var re = /^\[?\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})[,\]]?\s+(\d{1,2}):(\d{2})/;
+    var re = /^\[?\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})[,\]]?\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\.?\s?m\.?|p\.?\s?m\.?|am|pm)?/i;
     var dias = {}, orden = [];
     for (var i = 0; i < lineas.length; i++) {
       var m = re.exec(lineas[i]);
@@ -5607,20 +5640,65 @@ textarea.control { resize: vertical; min-height: 72px; }
       var d = +m[1], mes = +m[2], y = +m[3];
       if (y < 100) y += 2000;
       if (!(d >= 1 && d <= 31 && mes >= 1 && mes <= 12 && y > 2000 && y < 2100)) continue;
+      var hora = +m[4];
+      var marca = (m[6] || '').toLowerCase().replace(/[.\s]/g, '');
+      if (marca === 'pm' && hora < 12) hora += 12;
+      if (marca === 'am' && hora === 12) hora = 0;
+
       var iso = y + '-' + A.pad(mes) + '-' + A.pad(d);
-      if (!dias[iso]) { dias[iso] = { fecha: iso, n: 0, pistas: 0, ejemplo: '' }; orden.push(dias[iso]); }
-      dias[iso].n++;
-      var cuerpo = lineas[i].slice(m[0].length);
-      if (PISTAS.test(cuerpo)) {
-        dias[iso].pistas++;
-        if (!dias[iso].ejemplo) {
-          var t = cuerpo.replace(/^[^:]{0,40}:\s*/, '').trim();
-          dias[iso].ejemplo = t.slice(0, 70);
-        }
+      if (!dias[iso]) {
+        dias[iso] = {
+          fecha: iso, n: 0, puntos: 0, confirma: 0, menciona: 0, niega: 0,
+          ejemplo: '', manana: 0, tarde: 0
+        };
+        orden.push(dias[iso]);
+      }
+      var dia = dias[iso];
+      dia.n++;
+
+      /* el texto del mensaje, sin el nombre de quien escribe */
+      var cuerpo = lineas[i].slice(m[0].length).replace(/^\s*[-–—]?\s*/, '');
+      var autor = '';
+      var dp = cuerpo.indexOf(':');
+      if (dp > 0 && dp < 40) { autor = cuerpo.slice(0, dp); cuerpo = cuerpo.slice(dp + 1); }
+      var t = cuerpo.toLowerCase().trim();
+      if (!t) continue;
+      /* los mensajes automáticos del sistema no dicen nada */
+      if (/cifrado de extremo|se elimin[oó] este mensaje|imagen omitida|audio omitido|sticker omitido|<multimedia/i.test(t)) continue;
+
+      var pregunta = /\?\s*$/.test(t) || /^(\s*)(ya saliste|a qu[eé] hora|vas a|vienes)/.test(t);
+
+      if (coincide(NIEGA, t)) {
+        dia.niega++;
+        dia.puntos -= 5;
+        if (!dia.ejemplo || dia.confirma === 0) dia.ejemplo = recorte(t);
+        continue;
+      }
+      if (!pregunta && coincide(CONFIRMA, t)) {
+        dia.confirma++;
+        dia.puntos += 3;
+        if (hora < 12) dia.manana++; else if (hora >= 13) dia.tarde++;
+        if (dia.confirma === 1) dia.ejemplo = recorte(t);
+        continue;
+      }
+      if (coincide(MENCIONA, t) || (pregunta && coincide(CONFIRMA, t))) {
+        dia.menciona++;
+        dia.puntos += 1;
+        if (!dia.ejemplo) dia.ejemplo = recorte(t);
       }
     }
     orden.sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+    orden.forEach(function (d) {
+      d.seguro = d.niega === 0 && d.confirma > 0;
+      d.dudoso = !d.seguro && d.niega === 0 && d.menciona > 0;
+      /* si confirmó temprano y otra vez en la tarde, fueron dos viajes */
+      d.sugeridas = d.seguro ? ((d.manana > 0 && d.tarde > 0) ? 2 : 1) : 0;
+      d.pistas = d.confirma;
+    });
     return orden;
+  }
+  function recorte(t) {
+    return t.replace(/\s+/g, ' ').trim().slice(0, 74);
   }
 
   function formWhatsApp(pid) {
@@ -5699,28 +5777,38 @@ textarea.control { resize: vertical; min-height: 72px; }
     deId(carreras(), pid).forEach(function (c) { yaHay[c.fecha] = (yaHay[c.fecha] || 0) + 1; });
     var filas = dias.map(function (d) {
       var rep = yaHay[d.fecha] || 0;
-      var marcar = d.pistas > 0 && !rep;
-      return '<label class="dia-fila' + (rep ? ' repetido' : '') + '">' +
+      var marcar = d.seguro && !rep;
+      var cuantas = marcar ? (d.sugeridas || 1) : 1;
+      var sello = d.niega
+        ? '<span class="chip over">Dijo que no</span>'
+        : d.seguro
+          ? '<span class="chip ok">' + (d.sugeridas === 2 ? 'Ida y vuelta' : 'Confirmada') + '</span>'
+          : d.dudoso
+            ? '<span class="chip wait">Solo lo mencionan</span>'
+            : '<span class="chip">Sin señales</span>';
+      return '<label class="dia-fila' + (rep ? ' repetido' : '') + (marcar ? ' puesta' : '') + '">' +
         '<input type="checkbox" name="d" value="' + d.fecha + '"' + (marcar ? ' checked' : '') + '>' +
-        '<div class="dia-cuerpo"><div class="t1">' + esc(A.fmtFecha(d.fecha)) + '</div>' +
+        '<div class="dia-cuerpo"><div class="t1">' + esc(A.fmtFecha(d.fecha)) + ' ' + sello + '</div>' +
         '<div class="t2">' + d.n + (d.n === 1 ? ' mensaje' : ' mensajes') +
-        (d.pistas ? ' · ' + d.pistas + ' hablan de recogerla' : ' · sin señales de carrera') +
         (rep ? ' · ya tiene ' + rep + (rep === 1 ? ' carrera' : ' carreras') : '') + '</div>' +
         (d.ejemplo ? '<div class="dia-ej">“' + esc(d.ejemplo) + '”</div>' : '') + '</div>' +
         '<select class="control dia-n" name="n-' + d.fecha + '">' +
-        '<option value="1">1</option><option value="2">2</option>' +
-        '<option value="3">3</option><option value="4">4</option></select>' +
+        [1, 2, 3, 4].map(function (k) {
+          return '<option value="' + k + '"' + (k === cuantas ? ' selected' : '') + '>' + k + '</option>';
+        }).join('') + '</select>' +
         '</label>';
     }).join('');
-    var sugeridos = dias.filter(function (d) { return d.pistas > 0 && !yaHay[d.fecha]; }).length;
+    var sugeridos = dias.filter(function (d) { return d.seguro && !yaHay[d.fecha]; }).length;
 
     var s = window.AppModal.abrir({
       titulo: 'Días encontrados',
-      sub: dias.length + ' días con mensajes · ' + sugeridos + ' parecen carrera',
+      sub: dias.length + ' días con mensajes · ' + sugeridos +
+        (sugeridos === 1 ? ' con carrera confirmada' : ' con carrera confirmada'),
       ok: 'Registrar lo marcado',
       cuerpo:
-        '<p class="hint">Marqué los días donde el chat habla de recogerla. Revisa y ajusta: ' +
-        'la columna de la derecha es cuántas carreras de ese día.</p>' +
+        '<p class="hint">Solo marqué los días donde alguien <b>confirma</b> el viaje ' +
+        '(«voy en camino», «ya estoy afuera»). Preguntar «¿ya saliste?» no cuenta: esos quedan ' +
+        'sin marcar por si acaso. La columna de la derecha es cuántas carreras de ese día.</p>' +
         '<div class="row" style="gap:8px;margin-bottom:10px">' +
         '<button type="button" class="btn btn-ghost btn-sm" data-todos="1">Marcar todos</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-ninguno="1">Desmarcar</button></div>' +

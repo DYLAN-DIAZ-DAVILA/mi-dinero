@@ -1,5 +1,5 @@
 /* Mi Dinero — guarda la app en el teléfono para que abra sin conexión. */
-var CACHE = 'mi-dinero-2026-12-16-a06209';
+var CACHE = 'mi-dinero-2026-12-16-7770a9';
 var ARCHIVOS = ['./', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 

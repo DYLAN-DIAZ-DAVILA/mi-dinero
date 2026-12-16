@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · 51789f">
+<meta name="app-version" content="2026-12-16 · c91612">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -5610,7 +5610,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     /\bya (lleg|estoy)\w* (afuera|abajo|aqu[ií]|ah[ií]|en la puerta)\b/,
     /\bestoy llegando\b/, /\bya casi llego\b/, /\bya mismo llego\b/,
     /\bs[uú]bete\b/, /\bya te vi\b/, /\bya la dej[eé]\b/, /\bya te dej[eé]\b/,
-    /^sal[!.]*$/, /^(ya )?llegu[eé]\b/
+    /^sal\b/, /^(ya )?llegu[eé]\b/
   ];
   /* Lo que escribe ella cuando sí la recogiste: ya está lista o ya subió. */
   var CONFIRMA_ELLA = [
@@ -5619,7 +5619,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     /\b(aqu[ií]|ac[aá]) esperand/,
     /\bno te (vemos|veo|encontramos|encuentro)\b/, /\bpor ning[uú]n lado\b/,
     /\bbajand[oa]+\b/, /\bya baj[eé]\b/,
-    /\bya me sub[ií]\b/, /\bya me subo\b/, /\bya llegu[eé]\b/,
+    /\bya me sub[ií]\b/, /\bya me subo\b/,
     /\bgracias por (traerme|llevarme|recogerme|el viaje)\b/
   ];
   /* Solo de mañana: su "voy" o "ya voy" sí es de camino. De noche suele
@@ -5702,7 +5702,9 @@ textarea.control { resize: vertical; min-height: 72px; }
       var autor = '';
       var dp = cuerpo.indexOf(':');
       if (dp > 0 && dp < 40) { autor = cuerpo.slice(0, dp); cuerpo = cuerpo.slice(dp + 1); }
-      var t = cuerpo.toLowerCase().trim();
+      /* sin tildes: en JavaScript \b no reconoce “é” o “í” como letra, así que
+         “ya llegué” no casaba con “llegu[eé]\b”. Quitándolas, todo casa igual. */
+      var t = cuerpo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
       if (!t) continue;
       /* los mensajes automáticos del sistema no dicen nada */
       if (/cifrado de extremo|se elimin[oó] este mensaje|imagen omitida|audio omitido|sticker omitido|<multimedia/i.test(t)) continue;

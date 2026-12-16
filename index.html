@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · aecaa4">
+<meta name="app-version" content="2026-12-16 · 51789f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -5609,22 +5609,34 @@ textarea.control { resize: vertical; min-height: 72px; }
     /\bestoy (afuera|abajo|aqu[ií]|ah[ií]|en la puerta|en la entrada)\b/,
     /\bya (lleg|estoy)\w* (afuera|abajo|aqu[ií]|ah[ií]|en la puerta)\b/,
     /\bestoy llegando\b/, /\bya casi llego\b/, /\bya mismo llego\b/,
-    /\bs[uú]bete\b/, /\bya te vi\b/, /\bya la dej[eé]\b/, /\bya te dej[eé]\b/
+    /\bs[uú]bete\b/, /\bya te vi\b/, /\bya la dej[eé]\b/, /\bya te dej[eé]\b/,
+    /^sal[!.]*$/, /^(ya )?llegu[eé]\b/
   ];
   /* Lo que escribe ella cuando sí la recogiste: ya está lista o ya subió. */
   var CONFIRMA_ELLA = [
-    /\bya (estoy|ya estoy) (abajo|afuera|aqu[ií]|en la puerta|en la entrada)\b/,
-    /\bestoy (abajo|afuera|en la puerta|en la entrada)\b/,
+    /\bya (estoy|ya estoy|estamos) (abajo|afuera|aqu[ií]|ac[aá]|en (la )?porter[ií]a|cerca de (la )?porter[ií]a|en la (puerta|entrada|esquina))\b/,
+    /\b(estoy|estamos) (abajo|afuera|en (la )?porter[ií]a|en la (puerta|entrada))\b/,
+    /\b(aqu[ií]|ac[aá]) esperand/,
+    /\bno te (vemos|veo|encontramos|encuentro)\b/, /\bpor ning[uú]n lado\b/,
+    /\bbajand[oa]+\b/, /\bya baj[eé]\b/,
     /\bya me sub[ií]\b/, /\bya me subo\b/, /\bya llegu[eé]\b/,
-    /\bgracias por (traerme|llevarme|recogerme|el viaje)\b/, /\bya baj[eé]\b/
+    /\bgracias por (traerme|llevarme|recogerme|el viaje)\b/
+  ];
+  /* Solo de mañana: su "voy" o "ya voy" sí es de camino. De noche suele
+     ser otra cosa ("voy a ver", "voy a dormir"), así que no cuentan. */
+  var CONFIRMA_ELLA_MANANA = [
+    /^(ya )?voy+[!.]*$/, /\bya voy+\b/, /\bvoy (caminando|para all[aá]|para port|a port|a la port)/,
+    /\bya estoy (ac[aá]|aqu[ií]|caminando|llegando|corriendo)\b/
   ];
   /* Si aparece algo de esto, ese día no hubo carrera (lo diga quien lo diga). */
   var NIEGA = [
-    /\bhoy no\b/, /\bno voy\b/, /\bno vengo\b/, /\bno necesito\b/, /\bno (te )?recojo\b/,
+    /^hoy no\b/, /\bhoy no (voy|vengo|puedo|trabajo|llego|salgo|estoy (activo|disponible))\b/,
+    /\bno voy\b/, /\bno vengo\b/, /\bno necesito\b/, /\bno (te )?recojo\b/,
     /\bno hay que\b/, /\bya me fui\b/, /\bme fui en\b/, /\bme voy en (taxi|bus|uber|moto|indriver)\b/,
     /\bcog[ií] (un |el )?(taxi|bus|uber|moto|indriver)\b/, /\bpido un (taxi|uber|indriver)\b/,
     /\bya tengo (quien|c[oó]mo)\b/, /\bme lleva (mi|otro|otra)\b/, /\bno trabajo\b/,
-    /\bdescanso\b/, /\bestoy incapacitad/, /\bno alcanzo\b/, /\bya no\b/
+    /\bdescanso\b/, /\bestoy incapacitad/, /\bno alcanzo\b/, /^ya no\b/,
+    /\bya no (voy|puedo|tengo|te |me |llego|recojo|vengo|hace)\b/
   ];
   /* Lo que escribe ella para decir que ya no la recojas: que te vayas,
      que ya se fue, que tomó un vehículo. Solo cuenta si lo escribe ella. */
@@ -5634,7 +5646,8 @@ textarea.control { resize: vertical; min-height: 72px; }
     /\bya (tom[eé]|tomo|me llev[oó]|me recog[ií]|me llevaron)\b/,
     /\b(tom[eé]|tomo|cog[ií]|cojo|agarr[eé]|agarro)\s+(un |el |una |mi )?(taxi|uber|indriver|veh[ií]culo|carro|moto|mototaxi|bus|transporte)\b/,
     /\bme voy (en|con) (taxi|uber|indriver|bus|moto|carro|veh[ií]culo)\b/,
-    /\bya tengo (quien|c[oó]mo)\b/
+    /\bya tengo (quien|c[oó]mo)\b/,
+    /\bpedir (un |el |otro )?(carro|taxi|uber|indriver|moto|veh[ií]culo|transporte)\b/
   ];
   /* Quién escribió: 'ella' si el nombre del pasajero aparece, 'yo' si es
      otro nombre, 'desconocido' si no se sabe (entonces cuentan ambos). */
@@ -5649,7 +5662,8 @@ textarea.control { resize: vertical; min-height: 72px; }
   var MENCIONA = [
     /recog/, /\bme llevas\b/, /\bme lleva\b/, /\bya saliste\b/, /\bya sales\b/,
     /\ba qu[eé] hora (sales|sale|salimos|te recojo)\b/, /\bsalida\b/, /\bturno\b/,
-    /\bcarrera\b/, /\bviaje\b/, /\bme buscas\b/, /\bvienes por\b/, /\bvas a venir\b/
+    /\bcarrera\b/, /\bviaje\b/, /\bme buscas\b/, /\bvienes por\b/, /\bvas a venir\b/,
+    /^salgo (en|tipo|a las)\b/, /\bme esperas\b/
   ];
   function coincide(lista, t) {
     for (var i = 0; i < lista.length; i++) if (lista[i].test(t)) return true;
@@ -5676,7 +5690,7 @@ textarea.control { resize: vertical; min-height: 72px; }
       if (!dias[iso]) {
         dias[iso] = {
           fecha: iso, n: 0, puntos: 0, confirma: 0, menciona: 0, niega: 0,
-          ejemplo: '', manana: 0, tarde: 0
+          ultNiega: -1, ultConf: -1, ejemplo: '', manana: 0, tarde: 0
         };
         orden.push(dias[iso]);
       }
@@ -5696,16 +5710,24 @@ textarea.control { resize: vertical; min-height: 72px; }
       var pregunta = /\?\s*$/.test(t) || /^(\s*)(ya saliste|a qu[eé] hora|vas a|vienes)/.test(t);
       var quien = quienEs(autor, nombrePasajero);
       var listaNiega = quien === 'yo' ? NIEGA : NIEGA.concat(NIEGA_ELLA);
-      var listaConf = quien === 'yo' ? CONFIRMA_YO : (quien === 'ella' ? CONFIRMA_ELLA : CONFIRMA_YO.concat(CONFIRMA_ELLA));
+      var enLaManana = hora < 12;
+      var listaConf = quien === 'yo' ? CONFIRMA_YO
+        : quien === 'ella' ? CONFIRMA_ELLA.concat(enLaManana ? CONFIRMA_ELLA_MANANA : [])
+        : CONFIRMA_YO.concat(CONFIRMA_ELLA, enLaManana ? CONFIRMA_ELLA_MANANA : []);
 
-      if (coincide(listaNiega, t)) {
+      /* “mañana no voy” habla de otro día: no cuenta para hoy */
+      var futuro = /\b(ma[ñn]ana\w*|pasado ma[ñn]ana|el (lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)|pr[oó]xim[oa])\b/.test(t);
+
+      if (!futuro && coincide(listaNiega, t)) {
         dia.niega++;
+        dia.ultNiega = i;
         dia.puntos -= 5;
         if (!dia.ejemplo || dia.confirma === 0) dia.ejemplo = recorte(t);
         continue;
       }
       if (!pregunta && coincide(listaConf, t)) {
         dia.confirma++;
+        dia.ultConf = i;
         dia.puntos += 3;
         if (hora < 12) dia.manana++; else if (hora >= 13) dia.tarde++;
         if (dia.confirma === 1) dia.ejemplo = recorte(t);
@@ -5719,7 +5741,8 @@ textarea.control { resize: vertical; min-height: 72px; }
     }
     orden.sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
     orden.forEach(function (d) {
-      d.seguro = d.niega === 0 && d.confirma > 0;
+      /* manda lo último: si dijo que no y después confirmó, cuenta */
+      d.seguro = d.confirma > 0 && (d.niega === 0 || d.ultConf > d.ultNiega);
       d.dudoso = !d.seguro && d.niega === 0 && d.menciona > 0;
       /* si confirmó temprano y otra vez en la tarde, fueron dos viajes */
       d.sugeridas = d.seguro ? ((d.manana > 0 && d.tarde > 0) ? 2 : 1) : 0;

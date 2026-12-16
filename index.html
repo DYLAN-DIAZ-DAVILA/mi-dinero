@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · e6aecd">
+<meta name="app-version" content="2026-12-16 · 7b06b7">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -617,6 +617,9 @@ textarea.control { resize: vertical; min-height: 72px; }
 .fac-auto { width: 52px; height: 52px; flex: 0 0 auto; display: block;
   filter: drop-shadow(0 2px 3px rgba(18, 26, 25, .28)); }
 .fac-num { font-family: var(--ff-mono); font-size: 12px; letter-spacing: .06em; }
+.fac-per { font-size: 12.5px; white-space: nowrap; }
+.fac-cab .der { flex: 0 0 auto; }
+.fac-marca { min-width: 0; }
 .fac-logo { font-family: var(--ff-display); font-weight: 700; font-size: 19px; letter-spacing: -.02em;
   text-transform: uppercase; }
 .fac-sub { font-family: var(--ff-mono); font-size: 10px; letter-spacing: .12em;
@@ -925,8 +928,10 @@ textarea.control { resize: vertical; min-height: 72px; }
   .fila-cli .acts [data-act="vt-edit"], .fila-cli .acts [data-act="vt-del"] { display: none; }
   .cuenta-cab .saldo-grande { font-size: 32px; }
   .factura { padding: 16px; }
-  .fac-auto { width: 42px; height: 42px; }
-  .fac-logo { font-size: 16px; }
+  .fac-auto { width: 40px; height: 40px; }
+  .fac-logo { font-size: 14.5px; line-height: 1.2; }
+  .fac-per { font-size: 11.5px; }
+  .fac-marca { gap: 9px; }
   .fac-qr { flex-direction: column; align-items: flex-start; }
   .corte-f { font-size: 12.5px; }
   .corte-d { font-size: 9.5px; }
@@ -1676,7 +1681,10 @@ textarea.control { resize: vertical; min-height: 72px; }
       pagos: [],
       cobro: { marca: '', qr: '', qrTexto: '', enlace: '', titular: '', numero: '', entidad: 'Nequi' },
       crIngreso: false,
-      carrerasv: 0
+      carrerasv: 0,
+      /* Facturas emitidas: cada una cubre un rango de fechas. */
+      facturas: [],
+      facturaSeq: 0
     };
   }
 
@@ -1930,7 +1938,9 @@ textarea.control { resize: vertical; min-height: 72px; }
         }
         : { marca: '', qr: '', qrTexto: '', enlace: '', titular: '', numero: '', entidad: 'Nequi' },
       crIngreso: !!raw.crIngreso,
-      carrerasv: +raw.carrerasv || 0
+      carrerasv: +raw.carrerasv || 0,
+      facturas: Array.isArray(raw.facturas) ? raw.facturas : [],
+      facturaSeq: +raw.facturaSeq || 0
     };
   }
 
@@ -3752,7 +3762,11 @@ textarea.control { resize: vertical; min-height: 72px; }
 
     /* filtros */
     var q = String(f.q || '').toLowerCase();
-    h += '<section class="glass card"><div class="filters">' +
+    h += '<section class="glass card"><div class="card-h"><div><h3>Clientes</h3>' +
+      '<p>Busca, filtra y revisa quién está por vencer</p></div>' +
+      '<button class="btn btn-ghost btn-sm" data-act="vt-cal">' + ico('calendar', 'icon-sm') +
+      'Avisarme en el calendario</button></div>' +
+      '<div class="filters">' +
       '<div class="search">' + ico('search') +
       '<input class="control" data-act="vt-q" placeholder="Buscar cliente" value="' + esc(f.q || '') + '" autocomplete="off"></div>' +
       '<select class="control" data-act="vt-plat">' +
@@ -4009,10 +4023,82 @@ textarea.control { resize: vertical; min-height: 72px; }
     A.guardar();
   }
 
+  /* Lleva los vencimientos al calendario del teléfono, que sí sabe avisar
+     aunque la aplicación esté cerrada. */
+  function cal(txt) {
+    return String(txt == null ? '' : txt)
+      .replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  }
+  function plegar(linea) {
+    if (linea.length <= 73) return linea;
+    var out = linea.slice(0, 73), resto = linea.slice(73);
+    while (resto.length) { out += '\r\n ' + resto.slice(0, 72); resto = resto.slice(72); }
+    return out;
+  }
+  function compacto(iso, dias) {
+    var d = A.parseISO(iso);
+    if (dias) d.setDate(d.getDate() + dias);
+    return d.getFullYear() + A.pad(d.getMonth() + 1) + A.pad(d.getDate());
+  }
+  function calendario() {
+    var hoy = new Date();
+    var sello = hoy.getUTCFullYear() + A.pad(hoy.getUTCMonth() + 1) + A.pad(hoy.getUTCDate()) + 'T' +
+      A.pad(hoy.getUTCHours()) + A.pad(hoy.getUTCMinutes()) + '00Z';
+    var con = lista().filter(function (v) { return v.estado !== 'inactivo' && v.corte; });
+    if (!con.length) return A.toast('No hay clientes con fecha de corte.', 'err');
+
+    var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ventas//Vencimientos//ES',
+      'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Vencimientos de clientes'];
+    con.forEach(function (v) {
+      var plats = (v.plataformas || []).map(function (id) {
+        var pl = plat(id); return pl ? pl.n : id;
+      }).join(', ');
+      L.push('BEGIN:VEVENT');
+      L.push('UID:ventas-' + v.id + '@midinero');
+      L.push('DTSTAMP:' + sello);
+      L.push('DTSTART;VALUE=DATE:' + compacto(v.corte));
+      L.push('DTEND;VALUE=DATE:' + compacto(v.corte, 1));
+      L.push(plegar('SUMMARY:Vence ' + cal(v.nombreCorto || v.cliente)));
+      L.push(plegar('DESCRIPTION:' + cal((plats || 'Sin plataforma registrada') +
+        (v.nota ? ' · ' + v.nota : ''))));
+      L.push('TRANSP:TRANSPARENT');
+      /* un aviso el día antes por la tarde y otro el mismo día temprano */
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT10H',
+        plegar('DESCRIPTION:' + cal('Mañana se le vence a ' + v.cliente)), 'END:VALARM');
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT8H',
+        plegar('DESCRIPTION:' + cal('Hoy se le vence a ' + v.cliente)), 'END:VALARM');
+      L.push('END:VEVENT');
+    });
+    L.push('END:VCALENDAR');
+    var texto = L.join('\r\n') + '\r\n';
+
+    window.AppModal.abrir({
+      titulo: 'Avisos en el calendario',
+      sub: con.length + ' vencimientos listos para tu teléfono',
+      ok: 'Listo',
+      cuerpo:
+        '<p class="hint">La aplicación no puede sonarte sola cuando está cerrada, pero el ' +
+        'calendario del teléfono sí. Descarga este archivo, ábrelo y acepta añadirlo: te avisa ' +
+        '<b>el día antes a las 2 de la tarde</b> y <b>el mismo día a las 8 de la mañana</b>.</p>' +
+        '<div class="row" style="gap:10px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-primary btn-sm" data-bajar="1">' +
+        ico('download', 'icon-sm') + 'Descargar los avisos</button></div>' +
+        '<p class="hint">Cuando renueves a alguien, vuelve aquí y descárgalo otra vez: ' +
+        'los avisos se actualizan en vez de duplicarse.</p>',
+      onSubmit: function () { window.AppModal.cerrar(true); }
+    });
+    document.querySelector('.sheet').addEventListener('click', function (e) {
+      if (!e.target.closest('[data-bajar]')) return;
+      A.descargar('vencimientos-' + A.todayISO() + '.ics', texto, 'text/calendar');
+      A.toast('Abre el archivo descargado para añadirlo al calendario', 'ok');
+    });
+  }
+
   A.Ventas = {
     habilitado: habilitado, vista: vista, form: form, renovar: renovar,
     borrar: borrar, sembrar: sembrar, semilla: semilla, PLATS: PLATS,
-    urgencia: urgencia, faltan: faltan, sumarMeses: sumarMeses, conteos: conteos
+    urgencia: urgencia, faltan: faltan, sumarMeses: sumarMeses, conteos: conteos,
+    calendario: calendario
   };
 })();
 
@@ -4418,6 +4504,109 @@ textarea.control { resize: vertical; min-height: 72px; }
 })();
 
 /* =========================================================
+   Mi Dinero — lector de archivos .zip
+   WhatsApp exporta el chat dentro de un .zip; esto lo abre
+   sin librerías y saca el texto de la conversación.
+   ========================================================= */
+(function () {
+  'use strict';
+  var A = window.App;
+
+  function u16(b, i) { return b[i] | (b[i + 1] << 8); }
+  function u32(b, i) { return (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0; }
+
+  function esZip(bytes) {
+    return bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4B &&
+      (bytes[2] === 3 || bytes[2] === 5 || bytes[2] === 7);
+  }
+
+  /* Lista lo que hay dentro: nombre, método y dónde empiezan los datos. */
+  function entradas(b) {
+    var fin = -1;
+    for (var i = b.length - 22; i >= 0 && i > b.length - 66000; i--) {
+      if (u32(b, i) === 0x06054b50) { fin = i; break; }
+    }
+    if (fin < 0) return [];
+    var cuantos = u16(b, fin + 10);
+    var inicio = u32(b, fin + 16);
+    var out = [], p = inicio;
+    for (var n = 0; n < cuantos && p + 46 <= b.length; n++) {
+      if (u32(b, p) !== 0x02014b50) break;
+      var metodo = u16(b, p + 10);
+      var comp = u32(b, p + 20);
+      var crudo = u32(b, p + 24);
+      var lN = u16(b, p + 28), lE = u16(b, p + 30), lC = u16(b, p + 32);
+      var local = u32(b, p + 42);
+      var nombre = '';
+      for (var k = 0; k < lN; k++) nombre += String.fromCharCode(b[p + 46 + k]);
+      try { nombre = decodeURIComponent(escape(nombre)); } catch (e) { }
+      if (local + 30 <= b.length && u32(b, local) === 0x04034b50) {
+        var lN2 = u16(b, local + 26), lE2 = u16(b, local + 28);
+        out.push({
+          nombre: nombre, metodo: metodo, comp: comp, crudo: crudo,
+          datos: local + 30 + lN2 + lE2
+        });
+      }
+      p += 46 + lN + lE + lC;
+    }
+    return out;
+  }
+
+  /* Descomprime una entrada. El navegador hace el trabajo pesado. */
+  function extraer(b, e) {
+    var trozo = b.subarray(e.datos, e.datos + e.comp);
+    if (e.metodo === 0) return Promise.resolve(trozo);
+    if (e.metodo !== 8) return Promise.reject(new Error('metodo ' + e.metodo));
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('sin DecompressionStream'));
+    try {
+      var ds = new DecompressionStream('deflate-raw');
+      var w = ds.writable.getWriter();
+      w.write(trozo);
+      w.close();
+      return new Response(ds.readable).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
+  function aTexto(bytes) {
+    try { return new TextDecoder('utf-8').decode(bytes); }
+    catch (e) {
+      var s = '';
+      for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+      try { return decodeURIComponent(escape(s)); } catch (e2) { return s; }
+    }
+  }
+
+  /* Devuelve el texto de un archivo suelto o del .txt que venga dentro del .zip. */
+  function leerTexto(file) {
+    return new Promise(function (ok, mal) {
+      var fr = new FileReader();
+      fr.onerror = function () { mal(new Error('No se pudo leer el archivo.')); };
+      fr.onload = function () {
+        var b = new Uint8Array(fr.result);
+        if (!esZip(b)) return ok(aTexto(b));
+        var es = entradas(b).filter(function (e) {
+          return /\.txt$/i.test(e.nombre) && e.nombre.indexOf('__MACOSX') < 0;
+        });
+        if (!es.length) return mal(new Error('Ese .zip no trae el archivo de texto del chat.'));
+        es.sort(function (x, y) {
+          var a = /_chat\.txt$/i.test(x.nombre) ? 0 : 1;
+          var c = /_chat\.txt$/i.test(y.nombre) ? 0 : 1;
+          return a - c || y.crudo - x.crudo;
+        });
+        extraer(b, es[0]).then(function (bytes) { ok(aTexto(bytes)); })['catch'](function () {
+          mal(new Error('Este navegador no pudo abrir el .zip. Descomprímelo y sube el archivo _chat.txt.'));
+        });
+      };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  A.Zip = { leerTexto: leerTexto, entradas: entradas, esZip: esZip };
+})();
+
+/* =========================================================
    Mi Dinero — Carreras
    Registro de viajes por pasajero, pagos, saldo y factura con QR.
    ========================================================= */
@@ -4456,6 +4645,40 @@ textarea.control { resize: vertical; min-height: 72px; }
     }
     return d.cobro;
   }
+  function facturas() {
+    var d = db();
+    if (!Array.isArray(d.facturas)) d.facturas = [];
+    return d.facturas;
+  }
+  function fac(id) {
+    var l = facturas();
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+    return null;
+  }
+  /* Código consecutivo, fácil de dictar por teléfono: RC-0007 */
+  function nuevoCodigo() {
+    var d = db();
+    d.facturaSeq = (+d.facturaSeq || 0) + 1;
+    var n = String(d.facturaSeq);
+    while (n.length < 4) n = '0' + n;
+    return 'RC-' + n;
+  }
+  function carrerasDe(pid, desde, hasta) {
+    return deId(carreras(), pid).filter(function (c) {
+      return (!desde || c.fecha >= desde) && (!hasta || c.fecha <= hasta);
+    }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+  }
+  function pagosDeFactura(fid) {
+    return pagos().filter(function (g) { return g.facturaId === fid; });
+  }
+  function saldoFactura(f) {
+    return (+f.total || 0) - suma(pagosDeFactura(f.id), 'monto');
+  }
+  function facturasDe(pid) {
+    return facturas().filter(function (f) { return f.pasajeroId === pid; })
+      .sort(function (a, b) { return (b.creado || 0) - (a.creado || 0); });
+  }
+
   function pasajero(id) {
     var l = pasajeros();
     for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
@@ -4576,6 +4799,27 @@ textarea.control { resize: vertical; min-height: 72px; }
       return a.x.fecha < b.x.fecha ? 1 : -1;
     });
 
+    var fs = facturasDe(p.id);
+    if (fs.length) {
+      h += '<section class="glass card"><div class="card-h"><div><h3>Facturas</h3>' +
+        '<p>Cada una cubre un rango de fechas</p></div>' +
+        '<button class="btn btn-ghost btn-sm" data-act="cr-factura" data-id="' + esc(p.id) + '">' +
+        ico('plus', 'icon-sm') + 'Nueva</button></div><div class="list">' +
+        fs.map(function (f) {
+          var sf = saldoFactura(f);
+          return '<div class="list-row fila-cli" data-act="cr-vfactura" data-id="' + esc(f.id) + '"' +
+            ' role="button" tabindex="0" aria-label="Ver la factura ' + esc(f.codigo) + '">' +
+            '<div class="dot" style="color:' + (sf > 0 ? 'var(--warn)' : 'var(--good)') + '">' +
+            ico('receipt') + '</div>' +
+            '<div class="body"><div class="t1">' + esc(f.codigo) + '</div>' +
+            '<div class="t2">' + esc(A.fmtFechaCorta(f.desde)) + ' a ' + esc(A.fmtFechaCorta(f.hasta)) +
+            ' · ' + f.n + (f.n === 1 ? ' carrera' : ' carreras') + '</div></div>' +
+            '<div class="corte"><div class="corte-f">' + esc(money(f.total)) + '</div>' +
+            '<div class="corte-d" style="color:' + (sf > 0 ? 'var(--warn)' : 'var(--good)') + '">' +
+            (sf > 0 ? 'debe ' + esc(money(sf)) : 'pagada') + '</div></div></div>';
+        }).join('') + '</div></section>';
+    }
+
     h += '<section class="glass card"><div class="card-h"><div><h3>Movimientos de la cuenta</h3>' +
       '<p>Carreras y pagos, del más reciente al más antiguo</p></div></div>';
     if (!mov.length) {
@@ -4591,7 +4835,8 @@ textarea.control { resize: vertical; min-height: 72px; }
           ico(esC ? 'car' : 'coin') + '</div>' +
           '<div class="body"><div class="t1">' + (esC ? 'Carrera' : 'Pago recibido') +
           (x.nota ? ' · ' + esc(x.nota) : '') + '</div>' +
-          '<div class="t2">' + esc(A.fmtFecha(x.fecha)) + '</div></div>' +
+          '<div class="t2">' + esc(A.fmtFecha(x.fecha)) +
+          (!esC && x.codigo ? ' · ' + esc(x.codigo) : '') + '</div></div>' +
           '<div class="amt ' + (esC ? 'neg' : 'pos') + '">' + (esC ? '+' : '−') +
           esc(money(esC ? x.valor : x.monto)) + '</div>' +
           '<div class="acts">' +
@@ -4633,8 +4878,9 @@ textarea.control { resize: vertical; min-height: 72px; }
     var s = String(v == null ? '' : v).replace(/[^\d]/g, '');
     return s ? parseInt(s, 10) : NaN;
   }
-  function campoMonto(nombre, valor) {
+  function campoMonto(nombre, valor, foco) {
     return '<input class="control" name="' + nombre + '" data-monto="1" inputmode="numeric"' +
+      (foco ? ' data-foco="1"' : '') +
       ' placeholder="$ 0" value="' + esc(A.fmtMonto ? A.fmtMonto(valor) : valor) + '" autocomplete="off">';
   }
 
@@ -4744,19 +4990,43 @@ textarea.control { resize: vertical; min-height: 72px; }
     if (A.montoVivo) A.montoVivo(s);
   }
 
-  function formPago(pid, id) {
+  function formPago(pid, id, fidPre) {
     var g = id ? pagos().filter(function (x) { return x.id === id; })[0] : null;
     if (g) pid = g.pasajeroId;
     var p = pasajero(pid);
     if (!p) return;
     var deuda = Math.max(0, saldo(pid));
-    var s = window.AppModal.abrir({
+
+    /* Facturas del pasajero, para decir cuál se está pagando. */
+    var fs = facturasDe(pid);
+    var elegida = g ? (g.facturaId || '') : (fidPre || '');
+    if (!elegida && !g) {
+      var pend = fs.filter(function (f) { return saldoFactura(f) > 0; });
+      if (pend.length) elegida = pend[pend.length - 1].id;
+    }
+    var sugerido = deuda;
+    if (elegida) {
+      var fe = fac(elegida);
+      if (fe) sugerido = Math.max(0, saldoFactura(fe));
+    }
+    var opciones = '<option value="">Sin factura · abono a la cuenta</option>' +
+      fs.map(function (f) {
+        var sf = saldoFactura(f);
+        return '<option value="' + esc(f.id) + '" data-saldo="' + sf + '"' +
+          (f.id === elegida ? ' selected' : '') + '>' +
+          esc(f.codigo) + ' · ' + esc(A.fmtFechaCorta(f.desde)) + ' a ' + esc(A.fmtFechaCorta(f.hasta)) +
+          ' · ' + (sf > 0 ? 'debe ' + esc(money(sf)) : 'pagada') + '</option>';
+      }).join('');
+
+    var s2 = window.AppModal.abrir({
       titulo: g ? 'Editar pago' : 'Registrar pago',
       sub: g ? 'Modifica el pago recibido' : p.nombre + ' te debe ' + money(deuda),
       ok: g ? 'Guardar cambios' : 'Registrar pago',
       cuerpo:
+        campo('Factura que paga', '<select class="control" name="factura" data-fac="1">' + opciones + '</select>',
+          fs.length ? 'Así queda claro de qué fechas es el pago' : 'Todavía no has generado facturas de esta persona') +
         '<div class="grid-2">' +
-        campo('Cuánto te pagó', campoMonto('monto', String(g ? g.monto : deuda))) +
+        campo('Cuánto te pagó', campoMonto('monto', String(g ? g.monto : sugerido), true)) +
         campo('Fecha', '<input class="control" name="fecha" type="date" value="' +
           esc(g ? g.fecha : A.todayISO()) + '">') +
         '</div>' +
@@ -4772,18 +5042,34 @@ textarea.control { resize: vertical; min-height: 72px; }
         var f = String(fd.get('fecha') || '');
         if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return err(form, 'fecha', 'Elige una fecha.');
         var nota = String(fd.get('nota') || '').trim();
-        if (g) { g.monto = m; g.fecha = f; g.nota = nota; }
-        else {
-          pagos().push({ id: A.uid(), pasajeroId: pid, fecha: f, monto: m, nota: nota, creado: Date.now() });
+        var fid = String(fd.get('factura') || '');
+        var ff = fid ? fac(fid) : null;
+        if (g) {
+          g.monto = m; g.fecha = f; g.nota = nota;
+          g.facturaId = fid; g.codigo = ff ? ff.codigo : '';
+        } else {
+          pagos().push({
+            id: A.uid(), pasajeroId: pid, fecha: f, monto: m, nota: nota,
+            facturaId: fid, codigo: ff ? ff.codigo : '', creado: Date.now()
+          });
           var quiere = !!fd.get('ingreso');
           db().crIngreso = quiere;
           if (quiere) ingreso(p, m, f);
         }
         A.guardar(); window.AppModal.cerrar(true); A.render();
-        A.toast('Pago registrado', 'ok');
+        A.toast(ff ? 'Pago registrado en ' + ff.codigo : 'Pago registrado', 'ok');
       }
     });
-    if (A.montoVivo) A.montoVivo(s);
+    if (A.montoVivo) A.montoVivo(s2);
+    /* Al cambiar de factura se propone su saldo. */
+    s2.addEventListener('change', function (e) {
+      if (!e.target.closest('[data-fac]')) return;
+      var sel = s2.querySelector('[name="factura"]');
+      var op = sel.options[sel.selectedIndex];
+      var v = op && op.getAttribute('data-saldo') != null ? +op.getAttribute('data-saldo') : deuda;
+      var inp = s2.querySelector('[name="monto"]');
+      inp.value = A.fmtMonto ? A.fmtMonto(String(Math.max(0, v))) : String(v);
+    });
   }
 
   /* Crea el ingreso correspondiente en los movimientos personales. */
@@ -4909,14 +5195,98 @@ textarea.control { resize: vertical; min-height: 72px; }
   }
 
   /* ---------- factura ---------- */
-  function factura(pid) {
+  /* Primero se elige el periodo; la factura queda guardada con su código. */
+  function formFactura(pid) {
     var p = pasajero(pid);
     if (!p) return;
-    var cs = deId(carreras(), pid).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
-    var gs = deId(pagos(), pid).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
-    var total = suma(cs, 'valor'), pagado = suma(gs, 'monto'), s = total - pagado;
+    var todas = deId(carreras(), pid).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+    if (!todas.length) return A.toast('Todavía no hay carreras para facturar.', 'err');
+
+    /* Por defecto, desde el día siguiente a la última factura. */
+    var ultimas = facturasDe(pid);
+    var desde = todas[0].fecha;
+    if (ultimas.length) {
+      var mayor = '';
+      ultimas.forEach(function (f) { if (f.hasta > mayor) mayor = f.hasta; });
+      if (mayor) {
+        var d = A.parseISO(mayor);
+        d.setDate(d.getDate() + 1);
+        desde = d.getFullYear() + '-' + A.pad(d.getMonth() + 1) + '-' + A.pad(d.getDate());
+      }
+    }
+    var hasta = A.todayISO();
+    if (desde > hasta) desde = todas[0].fecha;
+
+    var sh = window.AppModal.abrir({
+      titulo: 'Nueva factura',
+      sub: 'De ' + p.nombre + ' · elige el periodo que vas a cobrar',
+      ok: 'Generar factura',
+      cuerpo:
+        '<div class="grid-2">' +
+        campo('Desde', '<input class="control" name="desde" type="date" value="' + esc(desde) + '">') +
+        campo('Hasta', '<input class="control" name="hasta" type="date" value="' + esc(hasta) + '">') +
+        '</div>' +
+        '<div class="banner" id="fac-prev" style="background:var(--good-soft);color:var(--good);border-color:rgba(43,232,192,.35)">' +
+        ico('receipt') + '<span></span></div>' +
+        (ultimas.length
+          ? '<div class="field"><label>Facturas anteriores</label><div class="list">' +
+            ultimas.slice(0, 6).map(function (f) {
+              var sf = saldoFactura(f);
+              return '<div class="list-row" data-ver="' + esc(f.id) + '" role="button" tabindex="0">' +
+                '<div class="dot" style="color:' + (sf > 0 ? 'var(--warn)' : 'var(--good)') + '">' +
+                ico('receipt', 'icon-sm') + '</div>' +
+                '<div class="body"><div class="t1">' + esc(f.codigo) + '</div>' +
+                '<div class="t2">' + esc(A.fmtFechaCorta(f.desde)) + ' a ' + esc(A.fmtFechaCorta(f.hasta)) + '</div></div>' +
+                '<div class="corte"><div class="corte-f">' + esc(money(f.total)) + '</div>' +
+                '<div class="corte-d" style="color:' + (sf > 0 ? 'var(--warn)' : 'var(--good)') + '">' +
+                (sf > 0 ? 'debe ' + esc(money(sf)) : 'pagada') + '</div></div></div>';
+            }).join('') + '</div></div>'
+          : ''),
+      onSubmit: function (fd, form) {
+        limpiar(form);
+        var d1 = String(fd.get('desde') || ''), d2 = String(fd.get('hasta') || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d1)) return err(form, 'desde', 'Elige la fecha inicial.');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d2)) return err(form, 'hasta', 'Elige la fecha final.');
+        if (d1 > d2) return err(form, 'hasta', 'La fecha final debe ser posterior.');
+        var cs = carrerasDe(pid, d1, d2);
+        if (!cs.length) return err(form, 'desde', 'No hay carreras en ese periodo.');
+        var f = {
+          id: A.uid(), codigo: nuevoCodigo(), pasajeroId: pid,
+          desde: d1, hasta: d2, total: suma(cs, 'valor'), n: cs.length, creado: Date.now()
+        };
+        facturas().push(f);
+        A.guardar(); window.AppModal.cerrar(true); A.render();
+        verFactura(f.id);
+      }
+    });
+
+    function refrescar() {
+      var d1 = sh.querySelector('[name="desde"]').value;
+      var d2 = sh.querySelector('[name="hasta"]').value;
+      var cs = carrerasDe(pid, d1, d2);
+      sh.querySelector('#fac-prev span').textContent = cs.length
+        ? cs.length + (cs.length === 1 ? ' carrera · ' : ' carreras · ') + money(suma(cs, 'valor'))
+        : 'No hay carreras en ese periodo';
+    }
+    refrescar();
+    sh.addEventListener('change', refrescar);
+    sh.addEventListener('click', function (e) {
+      var r = e.target.closest('[data-ver]');
+      if (r) { window.AppModal.cerrar(true); verFactura(r.getAttribute('data-ver')); }
+    });
+  }
+
+  /* Muestra una factura ya emitida. */
+  function verFactura(fid) {
+    var f = fac(fid);
+    if (!f) return;
+    var p = pasajero(f.pasajeroId);
+    if (!p) return;
+    var cs = carrerasDe(f.pasajeroId, f.desde, f.hasta);
+    var gs = pagosDeFactura(f.id).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+    var total = +f.total || 0, pagado = suma(gs, 'monto'), s = total - pagado;
     var c = cobro();
-    var hoy = A.fmtFecha(A.todayISO());
+    var marca = c.marca || 'Servicio de transporte';
 
     var qr = '';
     if (c.qr) qr = '<img class="qr" src="' + esc(c.qr) + '" alt="QR para pagar">';
@@ -4937,58 +5307,80 @@ textarea.control { resize: vertical; min-height: 72px; }
         '<td class="der">− ' + esc(money(x.monto)) + '</td></tr>';
     }).join('');
 
-    var marca = c.marca || 'Servicio de transporte';
-    var numero = 'RC-' + A.todayISO().replace(/-/g, '').slice(2) + '-' +
-      String(p.id).replace(/[^a-z0-9]/gi, '').slice(-3).toUpperCase();
-
     var cuerpo =
       '<div class="factura" id="factura">' +
       '<div class="fac-cab">' +
       '<div class="fac-marca">' + autoPlateado() +
       '<div><div class="fac-logo">' + esc(marca) + '</div>' +
       '<div class="fac-sub">Recibo de viajes</div></div></div>' +
-      '<div class="der"><div class="fac-sub">Recibo</div><div class="fac-num">' + esc(numero) + '</div>' +
-      '<div class="fac-sub" style="margin-top:6px">Fecha</div><div>' + esc(hoy) + '</div></div>' +
+      '<div class="der"><div class="fac-sub">Recibo</div><div class="fac-num">' + esc(f.codigo) + '</div>' +
+      '<div class="fac-sub" style="margin-top:6px">Periodo</div>' +
+      '<div class="fac-per">' + esc(A.fmtFechaCorta(f.desde)) + ' — ' + esc(A.fmtFechaCorta(f.hasta)) + '</div></div>' +
       '</div>' +
       '<div class="fac-para"><span class="fac-sub">Para</span><div class="fac-nombre">' + esc(p.nombre) + '</div>' +
       (p.tel ? '<div class="fac-sub">' + esc(p.tel) + '</div>' : '') + '</div>' +
       '<table class="fac-tabla"><thead><tr><th>Fecha</th><th>Detalle</th><th class="der">Valor</th></tr></thead>' +
-      '<tbody>' + (lineas || '<tr><td colspan="3">Sin carreras registradas</td></tr>') + lineasP + '</tbody></table>' +
+      '<tbody>' + (lineas || '<tr><td colspan="3">Sin carreras en el periodo</td></tr>') + lineasP + '</tbody></table>' +
       '<div class="fac-tot">' +
       '<div class="spread"><span>' + cs.length + (cs.length === 1 ? ' carrera' : ' carreras') + '</span><span>' + esc(money(total)) + '</span></div>' +
-      '<div class="spread"><span>Pagos recibidos</span><span>− ' + esc(money(pagado)) + '</span></div>' +
-      '<div class="spread saldo"><span>' + (s > 0 ? 'Debe' : s < 0 ? 'A favor' : 'Saldo') + '</span>' +
+      '<div class="spread"><span>Pagos de esta factura</span><span>− ' + esc(money(pagado)) + '</span></div>' +
+      '<div class="spread saldo"><span>' + (s > 0 ? 'Debe' : 'Pagada') + '</span>' +
       '<span>' + esc(money(Math.abs(s))) + '</span></div></div>' +
       (qr ? '<div class="fac-qr">' + qr +
         '<div><div class="fac-nombre">Escanea para pagar</div>' +
         '<div class="fac-sub" style="margin-top:4px">' +
         esc(c.entidad || 'Nequi') + (c.numero ? ' · ' + esc(c.numero) : '') + '</div>' +
+        '<div class="fac-sub" style="margin-top:8px">Al pagar menciona ' + esc(f.codigo) + '</div>' +
         '</div></div>'
         : '<p class="hint">Agrega tu QR o tu enlace en “Datos de cobro” y aparecerá aquí.</p>') +
       '</div>' +
       '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:16px">' +
       '<button type="button" class="btn btn-ghost btn-sm" data-wa="1">' + ico('upload', 'icon-sm') + 'Copiar para WhatsApp</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-imp="1">' + ico('receipt', 'icon-sm') + 'Imprimir o guardar PDF</button>' +
+      (s > 0 ? '<button type="button" class="btn btn-primary btn-sm" data-pagar="1">' + ico('coin', 'icon-sm') + 'Registrar pago</button>' : '') +
+      '<button type="button" class="btn btn-ghost btn-sm" data-anular="1" style="color:var(--crit)">Anular</button>' +
       '</div>';
 
     var sh = window.AppModal.abrir({
-      titulo: 'Factura de ' + p.nombre,
-      sub: s > 0 ? 'Debe ' + money(s) : 'Está al día',
+      titulo: 'Factura ' + f.codigo,
+      sub: A.fmtFechaCorta(f.desde) + ' a ' + A.fmtFechaCorta(f.hasta) + ' · ' +
+        (s > 0 ? 'debe ' + money(s) : 'pagada'),
       ok: 'Cerrar',
       cuerpo: cuerpo,
       onSubmit: function () { window.AppModal.cerrar(true); }
     });
     sh.addEventListener('click', function (e) {
       if (e.target.closest('[data-imp]')) { window.print(); return; }
+      if (e.target.closest('[data-pagar]')) { window.AppModal.cerrar(true); formPago(f.pasajeroId, null, f.id); return; }
+      if (e.target.closest('[data-anular]')) { window.AppModal.cerrar(true); anular(f.id); return; }
       if (e.target.closest('[data-wa]')) {
-        var t = (c.marca || 'Servicio de transporte') + ' — ' + p.nombre + '\n' +
+        var t = marca + ' — ' + p.nombre + '\n' +
+          'Factura ' + f.codigo + ' (' + A.fmtFechaCorta(f.desde) + ' a ' + A.fmtFechaCorta(f.hasta) + ')\n' +
           cs.map(function (x) { return A.fmtFecha(x.fecha) + ': ' + money(x.valor); }).join('\n') +
           '\nTotal: ' + money(total) +
           (pagado ? '\nPagos: -' + money(pagado) : '') +
-          '\n' + (s > 0 ? 'Saldo a pagar: ' + money(s) : 'Está al día') +
+          '\n' + (s > 0 ? 'Saldo a pagar: ' + money(s) : 'Pagada') +
           (c.enlace ? '\nPagar aquí: ' + c.enlace : '') +
           (c.numero ? '\n' + (c.entidad || 'Nequi') + ': ' + c.numero : '');
         copiar(t);
+      }
+    });
+  }
+
+  function anular(fid) {
+    var f = fac(fid);
+    if (!f) return;
+    window.AppModal.abrir({
+      titulo: 'Anular ' + f.codigo, peligro: true, ok: 'Anular',
+      sub: 'Se borra la factura. Las carreras y los pagos quedan como están.',
+      cuerpo: '<p class="hint">Los pagos que estaban asociados quedan sin factura; puedes reasignarlos editándolos.</p>',
+      onSubmit: function () {
+        db().facturas = facturas().filter(function (x) { return x.id !== fid; });
+        pagos().forEach(function (g) {
+          if (g.facturaId === fid) { g.facturaId = ''; g.codigo = ''; }
+        });
+        A.guardar(); window.AppModal.cerrar(true); A.render();
+        A.toast('Factura anulada', 'ok');
       }
     });
   }
@@ -5068,36 +5460,68 @@ textarea.control { resize: vertical; min-height: 72px; }
   function formWhatsApp(pid) {
     var p = pasajero(pid);
     if (!p) return;
-    var s = window.AppModal.abrir({
+    var textoCargado = '';
+    var hoy = A.todayISO();
+    var hace = A.parseISO(hoy);
+    hace.setDate(hace.getDate() - 30);
+    var desde = hace.getFullYear() + '-' + A.pad(hace.getMonth() + 1) + '-' + A.pad(hace.getDate());
+
+    var s2 = window.AppModal.abrir({
       titulo: 'Importar desde WhatsApp',
-      sub: 'Pega el chat con ' + p.nombre + ' y marcamos los días',
+      sub: 'Sube el chat con ' + p.nombre + ' y marcamos los días',
       ok: 'Revisar los días',
       cuerpo:
-        '<p class="hint">En WhatsApp: abre el chat → menú → <b>Más</b> → <b>Exportar chat</b> → <b>Sin archivos</b>. ' +
-        'Abre el archivo y pega todo aquí, o pega directamente los mensajes.</p>' +
-        '<div class="field"><label>Chat</label>' +
-        '<textarea class="control" name="chat" rows="7" placeholder="12/12/26, 7:05 a. m. - ' + esc(p.nombre) + ': ya voy saliendo"></textarea></div>' +
-        '<div class="row" style="gap:8px"><button type="button" class="btn btn-ghost btn-sm" data-arch="1">' +
-        ico('upload', 'icon-sm') + 'Subir el archivo .txt</button></div>',
+        '<p class="hint">En WhatsApp: abre el chat → menú → <b>Exportar chat</b> → <b>Sin archivos</b>. ' +
+        'Sube aquí el archivo tal como te lo da el teléfono: si es un <b>.zip</b> lo abro yo.</p>' +
+        '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-primary btn-sm" data-arch="1">' +
+        ico('upload', 'icon-sm') + 'Subir el chat (.zip o .txt)</button>' +
+        '<span class="hint" id="wa-estado"></span></div>' +
+        '<div class="grid-2" style="margin-top:4px">' +
+        campo('Desde', '<input class="control" name="desde" type="date" value="' + esc(desde) + '">') +
+        campo('Hasta', '<input class="control" name="hasta" type="date" value="' + esc(hoy) + '">') +
+        '</div>' +
+        '<span class="hint">Solo se revisan los días dentro de ese rango.</span>' +
+        '<div class="field"><label>O pega el chat aquí</label>' +
+        '<textarea class="control" name="chat" rows="5" placeholder="12/12/26, 7:05 a. m. - ' + esc(p.nombre) + ': ya voy saliendo"></textarea></div>',
       onSubmit: function (fd, form) {
         limpiar(form);
-        var dias = analizar(fd.get('chat'));
-        if (!dias.length) return err(form, 'chat', 'No encontré fechas en ese texto. Pega el chat exportado completo.');
+        var crudo = textoCargado || String(fd.get('chat') || '');
+        if (!crudo.trim()) return err(form, 'chat', 'Sube el archivo del chat o pega los mensajes.');
+        var d1 = String(fd.get('desde') || ''), d2 = String(fd.get('hasta') || '');
+        var dias = analizar(crudo).filter(function (d) {
+          return (!d1 || d.fecha >= d1) && (!d2 || d.fecha <= d2);
+        });
+        if (!dias.length) {
+          return err(form, 'chat', d1 || d2
+            ? 'No hay mensajes con fecha dentro de ese rango.'
+            : 'No encontré fechas en ese texto. Sube el chat exportado completo.');
+        }
         window.AppModal.cerrar(true);
         revisarDias(pid, dias);
       }
     });
-    s.addEventListener('click', function (e) {
+
+    s2.addEventListener('click', function (e) {
       if (!e.target.closest('[data-arch]')) return;
       var inp = document.createElement('input');
       inp.type = 'file';
-      inp.accept = '.txt,text/plain';
+      inp.accept = '.txt,.zip,text/plain,application/zip';
       inp.addEventListener('change', function () {
         var f = inp.files && inp.files[0];
         if (!f) return;
-        var fr = new FileReader();
-        fr.onload = function () { s.querySelector('[name="chat"]').value = String(fr.result || ''); };
-        fr.readAsText(f);
+        var estado = s2.querySelector('#wa-estado');
+        estado.textContent = 'Abriendo ' + f.name + '…';
+        A.Zip.leerTexto(f).then(function (t) {
+          textoCargado = t;
+          var n = analizar(t).length;
+          estado.textContent = f.name + ' · ' + n + (n === 1 ? ' día con mensajes' : ' días con mensajes');
+          estado.style.color = 'var(--good)';
+        })['catch'](function (e2) {
+          textoCargado = '';
+          estado.textContent = e2.message || 'No se pudo abrir el archivo.';
+          estado.style.color = 'var(--crit)';
+        });
       });
       inp.click();
     });
@@ -5188,7 +5612,8 @@ textarea.control { resize: vertical; min-height: 72px; }
   A.Carreras = {
     habilitado: habilitado, vista: vista, saldo: saldo, sembrar: sembrar,
     formPasajero: formPasajero, formCarrera: formCarrera, formPago: formPago,
-    formCobro: formCobro, factura: factura, formWhatsApp: formWhatsApp,
+    formCobro: formCobro, formFactura: formFactura, verFactura: verFactura,
+    formWhatsApp: formWhatsApp, facturasDe: facturasDe, saldoFactura: saldoFactura,
     borrar: borrar, analizar: analizar, TARIFA: TARIFA
   };
 })();
@@ -5534,7 +5959,8 @@ textarea.control { resize: vertical; min-height: 72px; }
       opt.onSubmit(new FormData(e.target), e.target);
     });
     setTimeout(function () {
-      var f = s.querySelector('.control, .seg button');
+      /* data-foco marca el campo donde conviene empezar a escribir. */
+      var f = s.querySelector('[data-foco], .control, .seg button');
       if (f) f.focus();
     }, 60);
     return s;
@@ -5652,6 +6078,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     } catch (e) { }
   }
 
+  A.descargar = function (nombre, texto, tipo) { return descargaDirecta(nombre, texto, tipo); };
   A.fmtMonto = function (v) { return fmtMonto(v); };
   A.montoVivo = function (s) { return montoVivo(s); };
 
@@ -6199,9 +6626,9 @@ textarea.control { resize: vertical; min-height: 72px; }
       }
     });
   }
-  function descargaDirecta(nombre, texto) {
+  function descargaDirecta(nombre, texto, tipo) {
     try {
-      var b = new Blob([texto], { type: 'application/json' });
+      var b = new Blob([texto], { type: tipo || 'application/json' });
       var u = URL.createObjectURL(b);
       var a = document.createElement('a');
       a.href = u; a.download = nombre; document.body.appendChild(a); a.click();
@@ -6441,7 +6868,8 @@ textarea.control { resize: vertical; min-height: 72px; }
       case 'cr-new-g': A.Carreras.formPago(id); break;
       case 'cr-edit-g': A.Carreras.formPago(null, id); break;
       case 'cr-del-g': A.Carreras.borrar('g', id); break;
-      case 'cr-factura': A.Carreras.factura(id); break;
+      case 'cr-factura': A.Carreras.formFactura(id); break;
+      case 'cr-vfactura': A.Carreras.verFactura(id); break;
       case 'cr-wa': A.Carreras.formWhatsApp(id); break;
       case 'cr-cobro': A.Carreras.formCobro(); break;
       case 'vt-new': A.Ventas.form(); break;
@@ -6449,6 +6877,7 @@ textarea.control { resize: vertical; min-height: 72px; }
       case 'vt-del': A.Ventas.borrar(id); break;
       case 'vt-renovar': A.Ventas.renovar(id); break;
       case 'vt-limpiar': A.ui.ventas = {}; guardarUI(); A.render(); break;
+      case 'vt-cal': A.Ventas.calendario(); break;
       case 'meta-edit': formMeta(); break;
       case 'sonido': {
         var d0 = A.db();

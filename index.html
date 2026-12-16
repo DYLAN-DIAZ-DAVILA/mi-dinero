@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · 7770a9">
+<meta name="app-version" content="2026-12-16 · aecaa4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -5599,25 +5599,52 @@ textarea.control { resize: vertical; min-height: 72px; }
   /* ---------- lectura del chat ----------
      Una carrera se da por buena solo si alguien CONFIRMA el viaje.
      Preguntar "¿ya saliste?" no cuenta: eso es planear, no viajar. */
-  var CONFIRMA = [
+  /* Lo que escribes tú (conductor) cuando ya vas por ella o ya llegaste. */
+  var CONFIRMA_YO = [
     /\bvoy en camino\b/, /\bestoy en camino\b/, /\ben camino\b/,
-    /\bya voy\b/, /\bya salg?o\b/, /\bya sal[ií]\b/, /\bvoy saliendo\b/, /\bvoy por (ti|vos|usted|ella)\b/,
+    /\bya voy\b/, /\bvoy (saliendo|bajando)\b/, /\b(saliendo|bajando)\b/,
+    /\bya salg?o\b/, /\bya sal[ií]\b/, /\bya baj(o|[eé])\b/, /\bvoy por (ti|vos|usted|ella)\b/,
     /\bya voy por\b/, /\bte recojo\b/, /\bla recojo\b/, /\bpaso por (ti|vos|usted|ella|ah[ií]|all[aá])\b/,
     /\bya te recog/, /\bya la recog/, /\bya (vamos|salimos|arrancamos|nos vamos)\b/,
-    /\bestoy (afuera|abajo|aqu[ií]|ah[ií]|en la puerta|en la entrada|esperando)\b/,
+    /\bestoy (afuera|abajo|aqu[ií]|ah[ií]|en la puerta|en la entrada)\b/,
     /\bya (lleg|estoy)\w* (afuera|abajo|aqu[ií]|ah[ií]|en la puerta)\b/,
-    /\bya lleg(u[eé]|o|amos)\b/, /\bestoy llegando\b/, /\bya casi llego\b/, /\bya mismo llego\b/,
-    /\bs[uú]bete\b/, /\bya te vi\b/, /\bgracias por (traerme|llevarme|recogerme|el viaje)\b/,
-    /\bya la dej[eé]\b/, /\bya te dej[eé]\b/, /\bya qued[oó] en\b/
+    /\bestoy llegando\b/, /\bya casi llego\b/, /\bya mismo llego\b/,
+    /\bs[uú]bete\b/, /\bya te vi\b/, /\bya la dej[eé]\b/, /\bya te dej[eé]\b/
   ];
-  /* Si aparece algo de esto, ese día no hubo carrera. */
+  /* Lo que escribe ella cuando sí la recogiste: ya está lista o ya subió. */
+  var CONFIRMA_ELLA = [
+    /\bya (estoy|ya estoy) (abajo|afuera|aqu[ií]|en la puerta|en la entrada)\b/,
+    /\bestoy (abajo|afuera|en la puerta|en la entrada)\b/,
+    /\bya me sub[ií]\b/, /\bya me subo\b/, /\bya llegu[eé]\b/,
+    /\bgracias por (traerme|llevarme|recogerme|el viaje)\b/, /\bya baj[eé]\b/
+  ];
+  /* Si aparece algo de esto, ese día no hubo carrera (lo diga quien lo diga). */
   var NIEGA = [
-    /\bhoy no\b/, /\bno voy\b/, /\bno vengo\b/, /\bno necesito\b/, /\bno me recojas\b/,
+    /\bhoy no\b/, /\bno voy\b/, /\bno vengo\b/, /\bno necesito\b/, /\bno (te )?recojo\b/,
     /\bno hay que\b/, /\bya me fui\b/, /\bme fui en\b/, /\bme voy en (taxi|bus|uber|moto|indriver)\b/,
     /\bcog[ií] (un |el )?(taxi|bus|uber|moto|indriver)\b/, /\bpido un (taxi|uber|indriver)\b/,
     /\bya tengo (quien|c[oó]mo)\b/, /\bme lleva (mi|otro|otra)\b/, /\bno trabajo\b/,
     /\bdescanso\b/, /\bestoy incapacitad/, /\bno alcanzo\b/, /\bya no\b/
   ];
+  /* Lo que escribe ella para decir que ya no la recojas: que te vayas,
+     que ya se fue, que tomó un vehículo. Solo cuenta si lo escribe ella. */
+  var NIEGA_ELLA = [
+    /\bvete\b/, /\bv[aá]yase\b/, /\bya te (fuiste|puedes ir|puedes irte)\b/, /\bya se fue\b/,
+    /\bno me recojas\b/, /\bno hace falta\b/, /\bya no hace falta\b/, /\bno te preocupes\b/,
+    /\bya (tom[eé]|tomo|me llev[oó]|me recog[ií]|me llevaron)\b/,
+    /\b(tom[eé]|tomo|cog[ií]|cojo|agarr[eé]|agarro)\s+(un |el |una |mi )?(taxi|uber|indriver|veh[ií]culo|carro|moto|mototaxi|bus|transporte)\b/,
+    /\bme voy (en|con) (taxi|uber|indriver|bus|moto|carro|veh[ií]culo)\b/,
+    /\bya tengo (quien|c[oó]mo)\b/
+  ];
+  /* Quién escribió: 'ella' si el nombre del pasajero aparece, 'yo' si es
+     otro nombre, 'desconocido' si no se sabe (entonces cuentan ambos). */
+  function quienEs(autor, nombrePasajero) {
+    if (!autor || !nombrePasajero) return 'desconocido';
+    var norm = function (s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); };
+    var primer = norm(nombrePasajero).split(/\s+/)[0];
+    if (!primer) return 'desconocido';
+    return norm(autor).indexOf(primer) >= 0 ? 'ella' : 'yo';
+  }
   /* Solo menciona el tema: queda sin marcar, para que tú decidas. */
   var MENCIONA = [
     /recog/, /\bme llevas\b/, /\bme lleva\b/, /\bya saliste\b/, /\bya sales\b/,
@@ -5630,7 +5657,7 @@ textarea.control { resize: vertical; min-height: 72px; }
   }
 
   /* Lee un chat exportado y lo agrupa por día, diciendo qué encontró. */
-  function analizar(texto) {
+  function analizar(texto, nombrePasajero) {
     var lineas = String(texto || '').split(/\r?\n/);
     var re = /^\[?\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})[,\]]?\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*(a\.?\s?m\.?|p\.?\s?m\.?|am|pm)?/i;
     var dias = {}, orden = [];
@@ -5667,21 +5694,24 @@ textarea.control { resize: vertical; min-height: 72px; }
       if (/cifrado de extremo|se elimin[oó] este mensaje|imagen omitida|audio omitido|sticker omitido|<multimedia/i.test(t)) continue;
 
       var pregunta = /\?\s*$/.test(t) || /^(\s*)(ya saliste|a qu[eé] hora|vas a|vienes)/.test(t);
+      var quien = quienEs(autor, nombrePasajero);
+      var listaNiega = quien === 'yo' ? NIEGA : NIEGA.concat(NIEGA_ELLA);
+      var listaConf = quien === 'yo' ? CONFIRMA_YO : (quien === 'ella' ? CONFIRMA_ELLA : CONFIRMA_YO.concat(CONFIRMA_ELLA));
 
-      if (coincide(NIEGA, t)) {
+      if (coincide(listaNiega, t)) {
         dia.niega++;
         dia.puntos -= 5;
         if (!dia.ejemplo || dia.confirma === 0) dia.ejemplo = recorte(t);
         continue;
       }
-      if (!pregunta && coincide(CONFIRMA, t)) {
+      if (!pregunta && coincide(listaConf, t)) {
         dia.confirma++;
         dia.puntos += 3;
         if (hora < 12) dia.manana++; else if (hora >= 13) dia.tarde++;
         if (dia.confirma === 1) dia.ejemplo = recorte(t);
         continue;
       }
-      if (coincide(MENCIONA, t) || (pregunta && coincide(CONFIRMA, t))) {
+      if (coincide(MENCIONA, t) || (pregunta && coincide(listaConf, t))) {
         dia.menciona++;
         dia.puntos += 1;
         if (!dia.ejemplo) dia.ejemplo = recorte(t);
@@ -5733,7 +5763,7 @@ textarea.control { resize: vertical; min-height: 72px; }
         var crudo = textoCargado || String(fd.get('chat') || '');
         if (!crudo.trim()) return err(form, 'chat', 'Sube el archivo del chat o pega los mensajes.');
         var d1 = String(fd.get('desde') || ''), d2 = String(fd.get('hasta') || '');
-        var dias = analizar(crudo).filter(function (d) {
+        var dias = analizar(crudo, p.nombre).filter(function (d) {
           return (!d1 || d.fecha >= d1) && (!d2 || d.fecha <= d2);
         });
         if (!dias.length) {
@@ -5758,7 +5788,7 @@ textarea.control { resize: vertical; min-height: 72px; }
         estado.textContent = 'Abriendo ' + f.name + '…';
         A.Zip.leerTexto(f).then(function (t) {
           textoCargado = t;
-          var n = analizar(t).length;
+          var n = analizar(t, p.nombre).length;
           estado.textContent = f.name + ' · ' + n + (n === 1 ? ' día con mensajes' : ' días con mensajes');
           estado.style.color = 'var(--good)';
         })['catch'](function (e2) {

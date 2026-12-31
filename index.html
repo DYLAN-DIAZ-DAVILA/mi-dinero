@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-16 · c91612">
+<meta name="app-version" content="2026-12-31 · 174333">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -1997,9 +1997,11 @@ textarea.control { resize: vertical; min-height: 72px; }
     var i = c ? (c.color % CAT_COLORS) : (fallback == null ? 8 : fallback % CAT_COLORS);
     return c ? 'var(--cat-' + (i + 1) + ')' : 'var(--ink-3)';
   }
+  /* Los movimientos del mes. Las primas y bonos (extra) no entran aquí:
+     no cuentan en el mes ni en su meta, solo en el total ahorrado. */
   function delMes(y, m) {
     var k = pkey(y, m);
-    return DB.movimientos.filter(function (t) { return String(t.fecha || '').slice(0, 7) === k; });
+    return DB.movimientos.filter(function (t) { return String(t.fecha || '').slice(0, 7) === k && !t.extra; });
   }
   function suma(list, tipo) {
     return list.reduce(function (a, t) { return t.tipo === tipo ? a + (Number(t.monto) || 0) : a; }, 0);
@@ -2376,6 +2378,7 @@ textarea.control { resize: vertical; min-height: 72px; }
       '</section>';
 
     h += tarjetaMeta();
+    h += tarjetaAhorro();
 
     /* gráficos */
     var serie = ui.serie === 'meses' ? serieMeses() : serieDias();
@@ -2528,6 +2531,135 @@ textarea.control { resize: vertical; min-height: 72px; }
     return '<div class="meta-caja"><span class="eyebrow">' + esc(titulo) + '</span>' +
       '<div class="meta-val num" style="color:' + color + '">' + esc(valor) + '</div>' +
       '<div class="meta-pie">' + esc(pie) + '</div></div>';
+  }
+
+  /* ---------- ahorro mensual ----------
+     Lo que quedó de cada mes (ingresos menos gastos). Si se supera la meta,
+     lo que sobra es bolsillo. Un mes en curso muestra cómo va; el bolsillo
+     queda confirmado cuando el mes termina. */
+  function metaDelMes(y, m) {
+    var meta = A.db().meta || {};
+    var monto = +meta.monto || 0;
+    if (!monto) return 0;
+    if (meta.desde && A.pkey(y, m) < meta.desde) return 0;
+    return monto;
+  }
+  function ahorroDelMes(y, m) {
+    var r = A.resumenMes(y, m);
+    var meta = metaDelMes(y, m);
+    var ahorro = r.ing - r.gas;
+    var hoy = new Date();
+    var cerrado = new Date(y, m + 1, 1) <= hoy;
+    var enCurso = !cerrado && new Date(y, m, 1) <= hoy;
+    return {
+      y: y, m: m, ing: r.ing, gas: r.gas, ahorro: ahorro, meta: meta,
+      movs: r.list.length,
+      cumple: meta > 0 && ahorro >= meta,
+      falta: meta > 0 ? Math.max(0, meta - ahorro) : 0,
+      bolsillo: meta > 0 ? Math.max(0, ahorro - meta) : 0,
+      cerrado: cerrado, enCurso: enCurso
+    };
+  }
+  /* Los últimos n meses hasta (y, m), sin contar los meses vacíos y sin meta. */
+  function ahorroMeses(y, m, n) {
+    var lista = [], cur = { y: y, m: m };
+    for (var i = 0; i < n; i++) {
+      lista.unshift(ahorroDelMes(cur.y, cur.m));
+      cur = A.prevPeriod(cur.y, cur.m);
+    }
+    return lista.filter(function (x) { return x.meta > 0 || x.movs > 0; });
+  }
+  A.ahorroMeses = ahorroMeses;
+
+  /* Total ahorrado hasta el mes (y, m): el ahorro de cada mes con movimientos
+     más las primas y bonos, que no cuentan en ningún mes en particular. */
+  function totalAhorrado(y, m) {
+    var fin = A.pkey(y, m);
+    var movs = A.db().movimientos;
+    var meses = {};
+    movs.forEach(function (t) {
+      var k = String(t.fecha || '').slice(0, 7);
+      if (k && k <= fin) meses[k] = true;
+    });
+    var total = 0;
+    Object.keys(meses).forEach(function (k) {
+      var r = A.resumenMes(+k.slice(0, 4), +k.slice(5, 7) - 1);
+      total += r.ing - r.gas;
+    });
+    var extras = movs.reduce(function (s, t) {
+      var k = String(t.fecha || '').slice(0, 7);
+      return (t.extra && t.tipo === 'ingreso' && k <= fin) ? s + (Number(t.monto) || 0) : s;
+    }, 0);
+    return { total: total + extras, extras: extras };
+  }
+  A.totalAhorrado = totalAhorrado;
+
+  function tarjetaAhorro() {
+    var ui = A.ui;
+    var act = ahorroDelMes(ui.y, ui.m);
+    var cab = '<div class="card-h"><div><h3>Ahorro mensual</h3>' +
+      '<p>' + esc(A.MESES[ui.m] + ' de ' + ui.y) + '</p></div></div>';
+
+    if (!act.meta) {
+      return '<section class="glass card">' + cab +
+        '<div class="banner">' + ico('info') +
+        '<span>Define una meta de ahorro arriba y aquí verás cuánto ahorraste cada mes y cuánto te quedó de bolsillo.</span></div>' +
+        '<div class="spread" style="margin-top:14px;flex-wrap:wrap;gap:8px"><span class="chip ok">Total ahorrado ' +
+        esc(money(totalAhorrado(ui.y, ui.m).total)) + '</span></div></section>';
+    }
+
+    var estado = act.cumple
+      ? '<span class="chip ok">' + ico('check', 'icon-sm') + 'Meta cumplida</span>'
+      : '<span class="chip wait">' + ico('alert', 'icon-sm') + 'Te faltan ' + esc(money(act.falta)) + '</span>';
+    var ancho = Math.max(0, Math.min(100, (act.ahorro / act.meta) * 100));
+    var col = act.cumple ? 'var(--good)' : (act.ahorro >= 0 ? 'var(--warn)' : 'var(--crit)');
+    var nota = act.cerrado ? 'Mes cerrado' : (act.enCurso ? 'Lo que llevas hasta hoy' : 'Mes sin empezar');
+
+    var cajas =
+      caja('Ahorraste', money(act.ahorro),
+        nota + ' · ingresos ' + money(act.ing) + ' menos gastos ' + money(act.gas),
+        act.ahorro >= 0 ? 'var(--ink)' : 'var(--crit)') +
+      caja('Meta', money(act.meta), 'lo que te propusiste guardar', 'var(--ink)') +
+      caja(act.cerrado ? 'Bolsillo' : 'Bolsillo hasta hoy', money(act.bolsillo),
+        act.bolsillo > 0
+          ? (act.cerrado ? 'lo que ahorraste por encima de la meta' : 'se confirma cuando cierre el mes')
+          : 'aparece cuando superes la meta',
+        act.bolsillo > 0 ? 'var(--accent)' : 'var(--ink-3)');
+
+    var hist = ahorroMeses(ui.y, ui.m, 12);
+    var cerrados = hist.filter(function (x) { return x.cerrado; });
+    var acumulado = cerrados.reduce(function (s, x) { return s + x.bolsillo; }, 0);
+    var tot = totalAhorrado(ui.y, ui.m);
+
+    var filas = hist.slice().reverse().map(function (x) {
+      var chip = !x.meta
+        ? '<span class="chip">Sin meta</span>'
+        : (x.cumple ? '<span class="chip ok">Cumplió</span>'
+          : '<span class="chip wait">Faltaron ' + esc(money(x.falta)) + '</span>');
+      return '<div class="list-row"><div class="dot">' + ico('calendar') + '</div>' +
+        '<div class="body"><div class="t1">' + esc(A.MESES[x.m] + ' ' + x.y) + '</div>' +
+        '<div class="t2">' + (x.cerrado ? 'Cerrado' : 'En curso') + ' · ' + chip + '</div></div>' +
+        '<div style="text-align:right"><div class="amt" style="color:' +
+        (x.ahorro >= 0 ? 'var(--good)' : 'var(--crit)') + '">' + esc(money(x.ahorro)) + '</div>' +
+        (x.bolsillo > 0 ? '<div class="t2" style="color:var(--accent)">bolsillo ' + esc(money(x.bolsillo)) + '</div>' : '') +
+        '</div></div>';
+    }).join('');
+
+    return '<section class="glass card">' + cab +
+      '<div class="meta-grid">' + cajas + '</div>' +
+      '<div class="bar-track" style="height:11px;margin-top:18px">' +
+      '<div class="bar-fill" style="width:' + ancho.toFixed(1) + '%;background:' + col + '"></div></div>' +
+      '<div class="spread" style="margin-top:10px;flex-wrap:wrap;gap:8px">' +
+      '<span class="hint">' + esc(A.pct(Math.max(0, (act.ahorro / act.meta) * 100))) + ' de la meta</span>' +
+      estado + '</div>' +
+      '<div class="spread" style="margin-top:14px;flex-wrap:wrap;gap:8px"><span class="chip ok">Total ahorrado ' +
+        esc(money(tot.total)) + '</span>' +
+        (tot.extras > 0 ? '<span class="hint">incluye ' + esc(money(tot.extras)) + ' de primas y bonos</span>' : '') + '</div>' +
+      (hist.length ? '<div class="spread" style="margin-top:20px;flex-wrap:wrap;gap:8px">' +
+        '<h4 style="font-size:14px">Últimos meses</h4>' +
+        '<span class="chip ok">Bolsillo acumulado ' + esc(money(acumulado)) + '</span></div>' +
+        '<div class="list" style="margin-top:6px">' + filas + '</div>' : '') +
+      '</section>';
   }
 
   function stat(icon, label, val, foot, color) {
@@ -6488,6 +6620,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     var vMonto = pre ? pre.monto : (t ? String(t.monto) : '');
     var vFecha = pre ? pre.fecha : (t ? t.fecha : primerDiaODeHoy());
     var vDesc = pre ? pre.desc : (t ? (t.descripcion || '') : '');
+    var vExtra = !!(t && t.extra);
 
     var cuerpo =
       '<div class="seg" data-seg="tipo">' +
@@ -6500,7 +6633,9 @@ textarea.control { resize: vertical; min-height: 72px; }
       campoAccion('Agrupador', '<select class="control" name="grupo" data-rol="grupo">' + opcionesGrupo(tipo, gid) + '</select>', 'grupo', 'Nuevo') +
       '</div>' +
       campoAccion('Categoría', '<select class="control" name="categoria" data-rol="categoria">' + opcionesCatDe(gid, catSel) + '</select>', 'cat', 'Nueva') +
-      campo('Descripción (opcional)', '<input class="control" name="desc" maxlength="120" placeholder="Ej. Recibo de energía" value="' + esc(vDesc) + '" autocomplete="off">');
+      campo('Descripción (opcional)', '<input class="control" name="desc" maxlength="120" placeholder="Ej. Recibo de energía" value="' + esc(vDesc) + '" autocomplete="off">') +
+      '<label class="check"><input type="checkbox" name="extra"' + (vExtra ? ' checked' : '') + '> ' +
+      'Prima o bono: no cuenta en el mes ni en su meta, solo suma al total ahorrado (solo para ingresos)</label>';
 
     var s = abrirModal({
       titulo: t ? 'Editar movimiento' : 'Nuevo movimiento',
@@ -6531,6 +6666,7 @@ textarea.control { resize: vertical; min-height: 72px; }
           cuentaId: t ? (t.cuentaId || '') : '',
           cuentaNombre: t ? (t.cuentaNombre || '') : '',
           descripcion: String(fd.get('desc') || '').trim(),
+          extra: fd.get('tipo') === 'ingreso' && !!fd.get('extra'),
           creado: t ? t.creado : Date.now()
         };
         if (t) {

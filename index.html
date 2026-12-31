@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Mi Dinero</title>
-<meta name="app-version" content="2026-12-31 · 174333">
+<meta name="app-version" content="2026-12-31 · 4c36fb">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -2594,6 +2594,20 @@ textarea.control { resize: vertical; min-height: 72px; }
   }
   A.totalAhorrado = totalAhorrado;
 
+  /* Lo que las carreras dejan por cobrar: se ve aquí, en otro color, pero no
+     suma al total ahorrado hasta que se registre el pago. Solo para la cuenta
+     que lleva carreras. */
+  function pendienteCarreras() {
+    var C = A.Carreras;
+    if (!C || !C.habilitado || !C.habilitado()) return '';
+    var v = C.porCobrar();
+    return '<div style="margin-top:12px;padding:12px 14px;border-radius:14px;border:1px dashed var(--warn);' +
+      'background:var(--warn-soft);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<div><span style="color:var(--warn);font-weight:700">Ingreso pendiente por pago de carreras</span>' +
+      '<div class="hint" style="margin-top:3px">No suma al total ahorrado hasta que registres el pago.</div></div>' +
+      '<span class="num" style="color:var(--warn);font-weight:700;font-size:18px">' + esc(money(v)) + '</span></div>';
+  }
+
   function tarjetaAhorro() {
     var ui = A.ui;
     var act = ahorroDelMes(ui.y, ui.m);
@@ -2605,7 +2619,7 @@ textarea.control { resize: vertical; min-height: 72px; }
         '<div class="banner">' + ico('info') +
         '<span>Define una meta de ahorro arriba y aquí verás cuánto ahorraste cada mes y cuánto te quedó de bolsillo.</span></div>' +
         '<div class="spread" style="margin-top:14px;flex-wrap:wrap;gap:8px"><span class="chip ok">Total ahorrado ' +
-        esc(money(totalAhorrado(ui.y, ui.m).total)) + '</span></div></section>';
+        esc(money(totalAhorrado(ui.y, ui.m).total)) + '</span></div>' + pendienteCarreras() + '</section>';
     }
 
     var estado = act.cumple
@@ -2646,7 +2660,7 @@ textarea.control { resize: vertical; min-height: 72px; }
     }).join('');
 
     return '<section class="glass card">' + cab +
-      '<div class="meta-grid">' + cajas + '</div>' +
+      '<div class="meta-grid">' + cajas + '</div>' + pendienteCarreras() +
       '<div class="bar-track" style="height:11px;margin-top:18px">' +
       '<div class="bar-fill" style="width:' + ancho.toFixed(1) + '%;background:' + col + '"></div></div>' +
       '<div class="spread" style="margin-top:10px;flex-wrap:wrap;gap:8px">' +
@@ -4994,6 +5008,11 @@ textarea.control { resize: vertical; min-height: 72px; }
   function saldo(id) {
     return suma(deId(carreras(), id), 'valor') - suma(deId(pagos(), id), 'monto');
   }
+  /* Lo que las carreras todavía no han cobrado. No cuenta como ahorro
+     hasta que se registre el pago. */
+  function porCobrar() {
+    return pasajeros().reduce(function (s, p) { return s + Math.max(0, saldo(p.id)); }, 0);
+  }
   function delMes(lista, campo) {
     var k = A.pkey(A.ui.y, A.ui.m);
     return lista.filter(function (x) { return String(x.fecha).slice(0, 7) === k; });
@@ -6051,7 +6070,7 @@ textarea.control { resize: vertical; min-height: 72px; }
   }
 
   A.Carreras = {
-    habilitado: habilitado, vista: vista, saldo: saldo, sembrar: sembrar,
+    habilitado: habilitado, vista: vista, saldo: saldo, porCobrar: porCobrar, sembrar: sembrar,
     formPasajero: formPasajero, formCarrera: formCarrera, formPago: formPago,
     formCobro: formCobro, formFactura: formFactura, verFactura: verFactura,
     formWhatsApp: formWhatsApp, facturasDe: facturasDe, saldoFactura: saldoFactura,
